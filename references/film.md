@@ -72,7 +72,7 @@ Composed helpers build on these: `shoot`, `card`, `pill`, `ripple`, `stroke`, `n
 
 `data` holds named values and series (≤ 100 KB) passed to the page as `film.data`; `chart`, `counter` and friends read them by key, and labels may be language maps. Changing a number in `film.json` changes that number in every language and format.
 
-`videos` declares footage: `{"name": {"file": "footage/demo.mp4", "at": 4, "from": 12.5, "rate": 1, "length": 6, "volume": 0}}`. `at` is the film second where the clip starts, `from` the source second, `rate` 0.25–4, and `length` is film seconds (consumes `length × rate` source seconds). The build extracts exactly the frames that window needs (film fps ÷ rate, ≤ 5,400 per film) as JPEGs, and the page loads the frames a seek needs before drawing, so footage stays deterministic and seekable. `motion.video(name, t)` returns the current frame (or `null` outside the clip) for `cover` or `drawImage`. Footage sound plays when `volume > 0`, only at rate 1. Validation rejects clips that run past their source or the film. A long recording sped up by its motion (`motion-use footage speed`) adds `speedMap`; narration lines can then anchor to its moments (see [Speeding up long recordings](#speeding-up-long-recordings-by-their-motion)).
+`videos` declares footage: `{"name": {"file": "footage/demo.mp4", "at": 4, "from": 12.5, "rate": 1, "length": 6, "volume": 0}}`. `at` is the film second where the clip starts, `from` the source second, `rate` 0.25–4, and `length` is film seconds (consumes `length × rate` source seconds). The build extracts exactly the frames that window needs (film fps ÷ rate, ≤ 7,200 per film) as JPEGs, and the page loads the frames a seek needs before drawing, so footage stays deterministic and seekable. `motion.video(name, t)` returns the current frame (or `null` outside the clip) for `cover` or `drawImage`. Footage sound plays when `volume > 0`, only at rate 1. Validation rejects clips that run past their source or the film. A long recording sped up by its motion (`motion-use footage speed`) adds `speedMap`; narration lines can then anchor to its moments (see [Speeding up long recordings](#speeding-up-long-recordings-by-their-motion)).
 
 `film.captions` is `[{text, start, end, estimated?}]` for the narration placed in the current language: sentence cues timed by edge-tts when the clip still matches its script, otherwise sentences timed by character share and marked `estimated`. `motion.captions(c, t)` draws them in a safe lower slot. Word-level timing is not available; pass explicit `times` to `words` for word-accurate emphasis.
 
@@ -427,7 +427,7 @@ must be contiguous, same size, and inside the project (including symlink targets
 A sequence has no sound. It is copied losslessly at source frame rate: each needed
 source frame once, without intermediate MP4 or JPEG conversion. `from` and `rate`
 work in source seconds as for videos. Snapshots and handoff include source frames.
-Budget: 21,600 source frames in a sequence; at most 5,400 built footage frames per
+Budget: 21,600 source frames in a sequence; at most 7,200 built footage frames per
 film. High-resolution images can still use substantial memory/storage.
 
 For `videos`, `shot` + `offset` replaces `at`; offset is a non-negative delay
@@ -529,7 +529,7 @@ Sound follows each span with an `atempo` chain (3× = 2 × 1.5), so pitch stays 
 "videos": {"demo": {"file": "footage/demo-fast.mp4", "speedMap": "footage/demo-fast.speed.json", "shot": "walkthrough", "marks": {"settings": 412}}}
 ```
 
-Validation refuses a map whose recorded byte size differs from the MP4 (run `footage speed` again after replacing either). Renders store the map in snapshots. The 5,400 built footage frame budget per film still applies: about 3 minutes at 30 fps, so a 4-minute result needs a lower film fps or splitting into parts (`concat`).
+Validation refuses a map whose recorded byte size differs from the MP4 (run `footage speed` again after replacing either). Renders store the map in snapshots. A film can use up to 7,200 built footage frames in total (4 minutes at 30 fps). For longer results, lower the film fps or split the film into parts (`concat`).
 
 ### Narration anchored to footage moments
 

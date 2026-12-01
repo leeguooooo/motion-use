@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
 import { atempoChain, footageAnchorTime, layoutSpeed, mapSourceTime, parseFreezes, parseSpeedRange, planSpeed, scheduleLines, speedFootage } from "../src/footage-speed.mjs";
+import { buildFootage } from "../src/footage.mjs";
 import { initFilm, validateFilm } from "../src/film.mjs";
 
 const hasFfmpeg = (() => { try { execFileSync("ffmpeg", ["-version"], { stdio: "ignore" }); execFileSync("ffprobe", ["-version"], { stdio: "ignore" }); return true; } catch { return false; } })();
@@ -170,4 +171,36 @@ test("narration lines anchored to footage land at film time and are pushed when 
   fs.appendFileSync(path.join(d, "footage", "fast.mp4"), "x");
   assert.ok(validateFilm(data, d).errors.some((e) => e.path === "$.videos.demo" && /different file/.test(e.message)));
   assert.ok(r.map.endsWith("fast.speed.json"));
+});
+
+test("a four-minute 30fps clip fits the footage budget, which is shared by all clips", { skip: !hasFfmpeg }, (t) => {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "mu-footage-budget-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  initFilm({ lang: "en", format: "landscape" }, dir);
+  ff("-f", "lavfi", "-i", "color=s=32x32:r=1:d=240", "-c:v", "libx264", path.join(dir, "clip.mp4"));
+  const film = JSON.parse(fs.readFileSync(path.join(dir, "film.json"), "utf8"));
+  film.duration = 240;
+  film.fps = 30;
+  film.shots = [{ ...film.shots[0], start: 0, end: film.duration }];
+  film.videos = { demo: { file: "clip.mp4" } };
+  const result = validateFilm(film, dir);
+  assert.deepEqual(result.errors, []);
+  assert.ok(result.warnings.some((w) => w.path === "$.videos" && /7200 footage frames/.test(w.message)));
+  film.videos.extra = { file: "clip.mp4", length: 0.1 };
+  const over = validateFilm(film, dir);
+  assert.ok(over.errors.some((e) => e.path === "$.videos" && /7203 footage frames/.test(e.message)));
+});
+
+test("building sped-up footage with audio only extracts the frames in the film window", { skip: !hasFfmpeg }, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mu-footage-window-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const source = path.join(dir, "source.mp4");
+  ff("-f", "lavfi", "-i", "color=s=32x32:r=30:d=8", "-f", "lavfi", "-i", "sine=duration=8",
+    "-c:v", "libx264", "-c:a", "aac", source);
+  const fast = speedFootage(source, { out: path.join(dir, "fast.mp4"), still: 2, motion: 2 });
+  const framesDir = path.join(dir, "frames");
+  fs.mkdirSync(framesDir);
+  const built = buildFootage({ file: fast.file, from: 0, rate: 1, length: 4, room: 4, width: 32, height: 32 }, framesDir, 30, 32);
+  assert.equal(built.frames, 120);
+  assert.ok(fs.existsSync(path.join(framesDir, "00119.jpg")));
 });
