@@ -46,6 +46,7 @@ import { validateRhythm } from "./rhythm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const FILM_FORMATS = { ...FORMATS, square: [1440, 1440] };
+const MAX_FOOTAGE_FRAMES = 7200;
 const finite = (x, min, max) => Number.isFinite(x) && x >= min && x <= max;
 const inside = (base, file) => {
   const r = path.relative(base, file);
@@ -660,8 +661,8 @@ export function validateFilm(
     } catch(e) { error(p,e.message); }
   }
 
-  if (videoFrames > 5400)
-    error("$.videos", `${videoFrames} footage frames; keep footage under 5400 frames (90 s at 60 fps) per film`);
+  if (videoFrames > MAX_FOOTAGE_FRAMES)
+    error("$.videos", `${videoFrames} footage frames; at most ${MAX_FOOTAGE_FRAMES} frames per film (4 min at 30 fps)`);
   else if (videoFrames > 1800)
     warnings.push({ path: "$.videos", message: `${videoFrames} footage frames are copied/extracted per language and format; lossless sequence images retain their original size` });
   let glyphs = [];
