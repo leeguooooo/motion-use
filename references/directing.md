@@ -121,7 +121,7 @@ The kit's helpers (`transition`, `post`, `typeline`, `counter`, the camera) are 
 
 ## Delivery lights
 
-`render` measures the delivered MP4 (12 fps, 320 px gray, bottom subtitle band masked) and writes `motion` into `review/<id>/report.json`. For authored films, red fails delivery; for scene templates and `verify` (without `--gate`) it is reported.
+`render` measures the delivered MP4 (12 fps, 320 px gray, bottom subtitle band masked) and writes `motion` into `review/<id>/report.json`. Red lights are reported; `--gate` makes them fail the render.
 
 | light | measures | yellow | red |
 |---|---|---|---|

@@ -63,7 +63,7 @@ test("#121 diagram boxes: duplicate labels get suffixes; transform and path pars
 // ---------------------------------------------------------------- init --mode tech-review
 test("#121 init --mode tech-review: chaptered film, setting, no target length, script matches", () => {
   const dir = path.join(tmp(), "talk");
-  const r = initFilm({ mode: "tech-review", voiceProfile: null }, dir);
+  const r = initFilm({ template: "story", mode: "tech-review", voiceProfile: null }, dir);
   assert.equal(r.mode, "tech-review");
   const data = JSON.parse(fs.readFileSync(path.join(dir, "film.json"), "utf8"));
   assert.equal(data.brief.setting, "tech-review");
@@ -86,7 +86,7 @@ test("#121 init --mode tech-review: chaptered film, setting, no target length, s
 
 test("#121 shot chapters are validated and checked in order", () => {
   const dir = path.join(tmp(), "talk");
-  initFilm({ mode: "tech-review", voiceProfile: null }, dir);
+  initFilm({ template: "story", mode: "tech-review", voiceProfile: null }, dir);
   const data = JSON.parse(fs.readFileSync(path.join(dir, "film.json"), "utf8"));
   const bad = structuredClone(data);
   bad.shots[0].chapter = { n: "1", title: "" };

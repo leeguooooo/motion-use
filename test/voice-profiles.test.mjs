@@ -126,10 +126,10 @@ test("CLI: voice save turns an audition pick into the default; init references i
   assert.deepEqual(getProfile("julia"), { name: "julia", provider: "elevenlabs", voices: { zh: "julia-zh" }, model: "eleven_v4", rate: "+12%", key: { keychain: "elevenlabs" } });
   const list = run("voice", "list");
   assert.match(list.stdout, /\* julia/);
-  const init = run("init", path.join(tmp, "newfilm"), "--json");
+  const init = run("init", path.join(tmp, "newfilm"), "--template", "story", "--json");
   assert.equal(init.status, 0, init.stderr + init.stdout);
   assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, "newfilm", "film.json"), "utf8")).voiceover.profile, "julia");
-  const none = run("init", path.join(tmp, "newfilm2"), "--voice-profile", "none", "--json");
+  const none = run("init", path.join(tmp, "newfilm2"), "--template", "story", "--voice-profile", "none", "--json");
   assert.equal(none.status, 0, none.stderr);
   assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, "newfilm2", "film.json"), "utf8")).voiceover.profile, undefined);
 });

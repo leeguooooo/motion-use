@@ -23,7 +23,7 @@ const native = findRenderer();
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "motion-issues-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  initFilm({ lang: "en", format: "landscape" }, dir);
+  initFilm({ template: "story", lang: "en", format: "landscape" }, dir);
   const file = path.join(dir, "film.json"), data = JSON.parse(fs.readFileSync(file));
   Object.assign(data, { duration: 4, voiceover: false, music: "none", shots: [
     { id: "a", start: 0, end: 2, purpose: "test picture", action: "a square moves" },

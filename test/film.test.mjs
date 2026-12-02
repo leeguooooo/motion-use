@@ -23,7 +23,7 @@ import vm from "node:vm";
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), "mu-film-test-"));
 const project = () => {
   const dir = temp();
-  initFilm({ lang: "zh", format: "landscape" }, dir);
+  initFilm({ template: "story", lang: "zh", format: "landscape" }, dir);
   const file = path.join(dir, "film.json");
   const data=JSON.parse(fs.readFileSync(file,"utf8")); data.voiceover=false; fs.writeFileSync(file,JSON.stringify(data));
   return { dir, file, data };
@@ -34,7 +34,7 @@ test("default init creates an authored film and never replaces its code on re-in
     path.join(dir, "composition", "draw.js"),
     "my authored work",
   );
-  assert.throws(() => initFilm({ force: true }, dir), /already exists/);
+  assert.throws(() => initFilm({ template: "story", force: true }, dir), /already exists/);
   assert.equal(
     fs.readFileSync(path.join(dir, "composition", "draw.js"), "utf8"),
     "my authored work",
@@ -46,11 +46,11 @@ test("init reports its source record and refuses an existing one before writing 
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const sources = path.join(dir, "SOURCES.md");
   fs.writeFileSync(sources, "Selected files and licences from an existing project");
-  assert.throws(() => initFilm({}, dir), /SOURCES\.md already exists/);
+  assert.throws(() => initFilm({ template: "story" }, dir), /SOURCES\.md already exists/);
   assert.equal(fs.readFileSync(sources, "utf8"), "Selected files and licences from an existing project");
   assert.deepEqual(fs.readdirSync(dir), ["SOURCES.md"]);
   fs.unlinkSync(sources);
-  const result = initFilm({}, dir);
+  const result = initFilm({ template: "story" }, dir);
   assert.equal(result.sources, sources);
   assert.ok(fs.statSync(result.sources).size > 0);
   assert.ok(fs.existsSync(result.film));

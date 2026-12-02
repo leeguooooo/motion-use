@@ -34,7 +34,7 @@ test("#112 opening rules follow brief.setting; feed-short stays the default", ()
 
 test("#112 validate checks brief.setting and init accepts --setting/--speaker", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mu-setting-"));
-  initFilm({ lang: "zh", format: "landscape", setting: "meeting-explainer", speaker: "资深同事" }, dir);
+  initFilm({ template: "story", lang: "zh", format: "landscape", setting: "meeting-explainer", speaker: "资深同事" }, dir);
   const file = path.join(dir, "film.json");
   const data = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.equal(data.brief.setting, "meeting-explainer");
@@ -63,7 +63,7 @@ test("#111 empty facts warn; sources join the prompt; missing vs contradicting a
   assert.match(withFacts, /【请作者核对】/);
   assert.match(withFacts, /<SOURCES>[\s\S]*接口 \/v1\/x/);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mu-sources-"));
-  initFilm({ lang: "zh", format: "landscape" }, dir);
+  initFilm({ template: "story", lang: "zh", format: "landscape" }, dir);
   const big = path.join(dir, "doc.txt");
   fs.writeFileSync(big, "字".repeat(9000));
   assert.equal(readSources(["doc.txt"], dir)[0].truncated, true);

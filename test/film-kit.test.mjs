@@ -59,7 +59,7 @@ test("film captions use stored cues only while the clip still matches its script
 
 test("footage clips are validated against their source and the film", () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "mu-video-"));
-  initFilm({ lang: "en", format: "landscape" }, d);
+  initFilm({ template: "story", lang: "en", format: "landscape" }, d);
   const data = JSON.parse(fs.readFileSync(path.join(d, "film.json"), "utf8"));
   data.voiceover = false;
   execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=320x180:r=30:d=4", "-pix_fmt", "yuv420p", path.join(d, "clip.mp4")]);

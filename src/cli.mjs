@@ -9,6 +9,7 @@ import { checkTeachingFile } from "./teaching.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -35,6 +36,7 @@ import {
 } from "./build.mjs";
 import { missingGlyphs } from "./fonts.mjs";
 import { hyperframesBin, runHyperframes } from "./hf.mjs";
+import { exportAlpha, backdrop, measureAlpha, edgeFrames, OUTPUTS } from "./alpha.mjs";
 import { maybeNotify, upgrade } from "./update.mjs";
 import {
   edgeAvailable,
@@ -45,6 +47,7 @@ import {
 import { PROVIDERS, PROVIDER_NAMES, PREVIEW_NOTE, chooseEngine, configureHint, credentialsFor, discoverProviders, getProfile, listProfiles, readUserConfig, removeProfile, saveProfile, useProfile, userConfigPath, validateProvider, writeUserVoice } from "./tts-providers.mjs";
 import {
   FILM_FORMATS,
+  filmFormatSize,
   buildFilm,
   checkFilm,
   initFilm,
@@ -101,8 +104,10 @@ Usage: motion-use <command> [options]
                       add --input <comment.json>, or --frame --at --note [--x --y --object]
                       done --revision <current> --frame <new.png> --note; addressed is not approval
   list                List projects under ~/motion-use (override: MOTION_USE_PROJECTS)
-  init [name|path]    Start a directed film (film.json + composition/draw.js + DIRECTOR.md); fill the brief
-                      fields up front: --subject --purpose --audience --tone --palette --length (seconds)
+  init [name|path]    Start a film: film.json + composition/draw.js, nothing else (--template minimal, the default)
+                      --template fx: a transparent effect asset (1.5 s, vertical, no background; render --alpha)
+                      --template story: a narrated, scored film with DIRECTOR.md, SCRIPT.md, SOURCES.md and a brief:
+                      --subject --purpose --audience --tone --palette --length (seconds)
                       --setting feed-short|launch|meeting-explainer|tech-review|course (where it is heard; opening rules) --speaker
                       --voice-profile <name>|none (default: the user's default voice profile, referenced in film.json)
                       --mode tech-review: a design-document walkthrough in numbered chapters on the document's own diagrams
@@ -139,6 +144,11 @@ Usage: motion-use <command> [options]
                       (--from 6 --to 10: a quick silent preview of that range of a film)
                       --release: high quality, then platform masters + release-manifest.json in out/release/
                       --snapshot <id|manifest>: render exactly the inputs an earlier render used
+                      --alpha: a silent transparent effect asset in out/alpha/<id>/: PNG frames, sprite
+                      sheets + JSON, WebM (VP9 alpha), MOV (ProRes 4444), GIF preview, preview.png;
+                      cropped to what was drawn (--no-trim keeps the canvas), --scale 0.5 shrinks it (--scale fit:
+                      the largest that fits one sheet; --sheet-max 8192), --outputs sheet,webm skips the rest,
+                      --preview-frames 16
   verify <mp4>       Decode and measure a delivered video: frames, audio, motion lights (--gate fails on red,
                       --loop checks the last frame leads into the first, --manifest <json> proves the file
                       is the current release master)
@@ -463,6 +473,13 @@ export async function main(argv) {
         "scale-timing": { type: "boolean" },
         "no-captions": { type: "boolean" },
         "no-bgm": { type: "boolean" },
+        alpha: { type: "boolean" },
+        template: { type: "string" },
+        "preview-frames": { type: "string" },
+        outputs: { type: "string" },
+        "sheet-max": { type: "string" },
+        scale: { type: "string" },
+        "no-trim": { type: "boolean" },
         "word-timing": { type: "boolean" },
         "no-video": { type: "boolean" },
         workers: { type: "string" },
@@ -579,11 +596,18 @@ async function init(o, [input]) {
       o.voiceProfile = o["voice-profile"] === "none" ? null : o["voice-profile"];
       if (o.voiceProfile) try { getProfile(o.voiceProfile); } catch (e) { return fail(e.message, o.json); }
     }
-    const result = initFilm(o, dir);
+    let result;
+    try {
+      result = initFilm(o, dir);
+    } catch (e) {
+      return fail(e.message, o.json);
+    }
     if (o.json) console.log(JSON.stringify(result, null, 2));
     else
       console.log(
-        `wrote ${result.film}\nnext: review SCRIPT.md and SOURCES.md, then edit DIRECTOR.md, film.json and composition/draw.js; motion-use still ${result.film} --allow-code`,
+        result.template
+          ? `wrote ${result.film}\nnext: draw in ${result.composition}; motion-use still ${result.film}${result.template === "fx" ? " --alpha" : ""} --allow-code`
+          : `wrote ${result.film}\nnext: review SCRIPT.md and SOURCES.md, then edit DIRECTOR.md, film.json and composition/draw.js; motion-use still ${result.film} --allow-code`,
       );
     return 0;
   }
@@ -854,7 +878,7 @@ async function each(briefPath, o, fn) {
       const id = `${c.brief.name}-${l}-${f}${o["no-captions"] ? "-no-captions" : ""}${o["no-bgm"] ? "-no-bgm" : ""}`;
       o._progress?.("build", "start", { lang: l, format: f });
       const proj = c.film
-        ? await buildFilm(c.film, l, f, path.join(out, ".build", id), { range: o.range, guides: Boolean(o.guides) && !o._render, noCaptions: Boolean(o["no-captions"]), noBgm: Boolean(o["no-bgm"]), progress: o._progress })
+        ? await buildFilm(c.film, l, f, path.join(out, ".build", id), { range: o.range, guides: Boolean(o.guides) && !o._render, noCaptions: Boolean(o["no-captions"]), noBgm: Boolean(o["no-bgm"]), alpha: Boolean(o.alpha), progress: o._progress })
         : await buildProject(c.brief, l, f, path.join(out, ".build", id));
       if (!c.film) {
         proj.narrationTracks = proj.scenes
@@ -918,6 +942,7 @@ function commitOutput(out, tmp, file) {
 
 async function render(o, [briefPath]) {
   o._render = true; // --guides is a review overlay for stills; it never reaches a delivered MP4
+  if (o.alpha) return renderAlpha(o, briefPath);
   if (o.snapshot) {
     // Re-render exactly what an earlier render used, even after narration or film changed.
     if (!isFilm(briefPath)) return fail("--snapshot re-renders an authored film", o.json);
@@ -941,13 +966,20 @@ async function render(o, [briefPath]) {
     if (o.from !== undefined || o.to !== undefined) return fail("--release renders the whole film; drop --from/--to", o.json);
     if (isFilm(briefPath)) {
       const m = JSON.parse(fs.readFileSync(resolveProject(briefPath), "utf8")).music;
-      if (m === "builtin" || (m && typeof m === "object" && m.builtin !== undefined && !m.why))
-        return fail('--release: the music is a built-in bed that every film of this mood shares. Write composition/score.js for this film ("music": {"score": "composition/score.js"}), or record why the bed is right in music.why', o.json);
+      // Taste notes, not gates: the author's agent decides; --gate turns them into refusals.
+      const note = (msg) => (o.gate ? fail(msg, o.json) : (o.json || console.error(`warning: ${msg}`), null));
+      if (m === "builtin" || (m && typeof m === "object" && m.builtin !== undefined && !m.why)) {
+        const r = note('--release: the music is a built-in bed that every film of this mood shares. Write composition/score.js for this film ("music": {"score": "composition/score.js"}), or record why the bed is right in music.why');
+        if (r !== null) return r;
+      }
       const setting = JSON.parse(fs.readFileSync(resolveProject(briefPath), "utf8")).brief?.setting;
       if (isExplainer(setting) && (m === "none" || m === undefined || ((m?.score || m?.builtin) && !m.why)))
         console.error(`warning: [high] --release: a ${setting} film is narrated end to end; ${m === "none" || m === undefined ? "it has no music bed" : "its music is synthesized"}. Deliver a licensed track (motion-use music plan / add / audition / choose) or record why in music.why`);
       if (m?.score && fs.existsSync(path.resolve(path.dirname(resolveProject(briefPath)), m.score)) && isStarterScore(path.resolve(path.dirname(resolveProject(briefPath)), m.score)))
-        return fail("--release: composition/score.js is still the starter score every new film begins with; write this film's own music first", o.json);
+      {
+        const r = note("--release: composition/score.js is still the starter score every new film begins with; write this film's own music first");
+        if (r !== null) return r;
+      }
     }
   }
   const QUALITY = { draft: "draft", standard: "looks", high: "delivery" };
@@ -1094,16 +1126,16 @@ async function render(o, [briefPath]) {
     const rejectNarration = error => printOperational(o, {ok:false,error,narration_check:{status:narrationCheck.status,config:narrationCheck.config,review_html:narrationCheck.review_html}});
     const quiet = narrationCheck.skipped && !narrationCheck.lines.length && narrationCheck.skipped.startsWith("no generated");
     if (!o.json && !quiet) for (const line of describeNarration(narrationCheck)) console.error(`warning: ${line}`);
-    if ((o.gate || o.release) && narrationCheck.status === "FAIL")
+    if (o.gate && narrationCheck.status === "FAIL")
       return rejectNarration(`narration check flagged ${narrationCheck.lines.filter((l) => l.flagged).length} line(s); listen and fix the voice or record an exact narrationReviews entry`);
-    if ((o.release || o.gate) && narrationCheck.required && ["SKIPPED", "UNREVIEWED"].includes(narrationCheck.status) && !narrationCheck.waiver)
+    if (o.gate && narrationCheck.required && ["SKIPPED", "UNREVIEWED"].includes(narrationCheck.status) && !narrationCheck.waiver)
       return rejectNarration(`narration check ${narrationCheck.status}: ${narrationCheck.skipped ?? "incomplete transcription"}; restore ASR or pass --allow-asr-skip with a reviewable reason`);
   }
   // Bind teaching evidence after speech generation, so new audio cannot leave an old
   // author-state binding looking current. This remains separate from pixel review.
   if (isFilm(briefPath)) {
     o._teaching = await checkTeachingFile(resolveProject(briefPath), { samplesFile: o.states });
-    if ((o.release || o.gate) && ["FAIL", "UNREVIEWED"].includes(o._teaching.status) && o._teaching.assertions?.length)
+    if (o.gate && ["FAIL", "UNREVIEWED"].includes(o._teaching.status) && o._teaching.assertions?.length)
       return printOperational(o, {ok:false,error:"teaching assertions require complete passing author-state samples; inspect teaching --plan and teaching --states",teaching:o._teaching});
   }
   // Snapshot: the exact inputs of this render, so the cut can be rebuilt later.
@@ -1271,7 +1303,8 @@ async function render(o, [briefPath]) {
         loop: Boolean(proj.film && brief.loop),
         // Authored films are gated on slideshow pacing, empty frames and blue-purple palettes.
         motionCheck: {
-          gate: Boolean(proj.film && (q !== "draft" || o.release || o.gate)),
+          // Motion lights are a report; only --gate makes a red light refuse the render.
+          gate: Boolean(proj.film && o.gate),
           cuts: proj.film
             ? brief.shots.filter((s) => s.cut).map((s) => s.start)
             : proj.scenes.slice(1).map((s) => s.start),
@@ -1495,6 +1528,63 @@ function makeRelease({ out, proj, id, file, cover, seconds, force, renderer, log
 
 const mb = (b) => `${(b / 1e6).toFixed(1)} MB`;
 const hfWorkers = (o) => (o.workers ? ["--workers", o.workers] : []);
+
+/**
+ * render --alpha: a silent transparent effect asset per language and format (no background, no
+ * sound, no MP4 checks): RGBA frames from Chrome, cropped to what was drawn, in out/alpha/<id>/.
+ */
+async function renderAlpha(o, briefPath) {
+  const drop = ["release", "max-size", "target", "from", "to", "snapshot", "no-captions", "no-bgm"].filter((k) => o[k] !== undefined && o[k] !== false);
+  if (drop.length) return fail(`--alpha makes a silent transparent asset; drop ${drop.map((k) => `--${k}`).join(", ")}`, o.json);
+  if (!isFilm(briefPath)) return fail("--alpha renders an authored film (film.json)", o.json);
+  const scale = o.scale === undefined ? 1 : o.scale === "fit" ? "fit" : Number(o.scale);
+  if (scale !== "fit" && !(scale > 0 && scale <= 1)) return fail("--scale takes a factor above 0 and at most 1 (e.g. 0.5), or fit (the largest that puts every frame on one sprite sheet)", o.json);
+  const outputs = o.outputs === undefined ? OUTPUTS : list(o.outputs);
+  if (outputs.some((x) => !OUTPUTS.includes(x))) return fail(`--outputs: any of ${OUTPUTS.join(", ")} (frames are always written)`, o.json);
+  const sheetMax = o["sheet-max"] === undefined ? undefined : Number(o["sheet-max"]);
+  if (sheetMax !== undefined && !(Number.isInteger(sheetMax) && sheetMax >= 256 && sheetMax <= 16384)) return fail("--sheet-max: the largest sheet side in pixels, 256–16384 (default 4096)", o.json);
+  // Short assets are captured on several Chrome workers unless --workers says otherwise.
+  const workers = o.workers ?? String(Math.max(1, Math.min(6, Math.floor(os.cpus().length / 2))));
+  if (o.renderer === "native" && !o.json) console.error("motion-use: --alpha captures in Chrome (the native renderer has no transparent output yet)");
+  const warnings = [];
+  const r = await each(briefPath, { ...o, requireNarration: false }, async (proj, id, out, brief) => {
+    if (brief.engine) return { ok: false, id, error: "--alpha: an external engine's frames are opaque; draw the effect in the composition alone" };
+    if ((brief.music && brief.music !== "none") || brief.tracks?.length || proj.narrationTracks?.length)
+      warnings.push(`${id}: sound is left out of an alpha asset (music, narration and effects)`);
+    if ((brief.motionBlur?.samples ?? 1) > 1) warnings.push(`${id}: motionBlur is off in an alpha asset (it averages against an opaque background)`);
+    const dir = path.join(out, "alpha", id),
+      captured = path.join(proj.dir, "alpha-frames");
+    try {
+      claimDir(dir);
+    } catch (e) {
+      return { ok: false, id, error: e.message };
+    }
+    if (!o.json) console.error(`rendering ${id} with alpha (${proj.total.toFixed(2)}s at ${proj.fps} fps, Chrome)…`);
+    o._progress?.("capture_encode", "start", { lang: proj.lang, format: proj.format });
+    const hf = await runHyperframes(["render", proj.dir, "--format", "png-sequence", "--output", captured, "--fps", String(proj.fps), "--quiet", "--workers", workers, o.gpu ? "--browser-gpu" : "--no-browser-gpu"], {});
+    o._progress?.("capture_encode", hf.code ? "error" : "finish");
+    const want = Math.round(proj.total * proj.fps),
+      got = fs.existsSync(captured) ? fs.readdirSync(captured).filter((f) => /^frame_\d+\.png$/.test(f)).length : 0;
+    if (hf.code !== 0 || got !== want)
+      return { ok: false, id, error: hf.code !== 0 ? hf.out.trim().split("\n").slice(-15).join("\n") : `captured ${got} of ${want} frames` };
+    let manifest;
+    try {
+      manifest = exportAlpha({ captured, dir, name: brief.name, fps: proj.fps, width: proj.fmt.w, height: proj.fmt.h, trim: !o["no-trim"], scale, anchor: brief.anchor ?? null, previewFrames: o["preview-frames"] === undefined ? 12 : Number(o["preview-frames"]), outputs, ...(sheetMax ? { sheetMax } : {}) });
+    } catch (e) {
+      return { ok: false, id, error: e.message };
+    }
+    for (const n of manifest.notes) warnings.push(`${id}: ${n}`);
+    if (!o.json) console.log(dir);
+    return { ok: true, id, alpha: true, dir, manifest: path.join(dir, `${brief.name}.json`), frames: manifest.frames, size: [manifest.frameWidth, manifest.frameHeight], files: manifest.files };
+  });
+  if (r.code !== 0 && !r.results) return r.code;
+  if (o.json) console.log(JSON.stringify({ ok: r.code === 0, outputs: r.results, warnings: [...(r.warnings ?? []).map((w) => (typeof w === "string" ? w : `${w.path}: ${w.message}`)), ...warnings] }, null, 2));
+  else {
+    for (const w of warnings) console.error(`warning: ${w}`);
+    for (const x of r.results ?? []) if (!x.ok) console.error(`motion-use: alpha render failed for ${x.id}:\n${x.error}`);
+  }
+  return r.code;
+}
 
 const ENGINE_TEXT = {
   skipped: "external engine",
@@ -2051,7 +2141,17 @@ async function still(o, [briefPath]) {
     if (blocked) return { ok: false, id, error: blocked };
     const tmpSheet = path.join(dir, ".sheet.png");
     fs.writeFileSync(path.join(dir, "frames.json"), JSON.stringify(times.map((time, i) => ({ time, shot: proj.scenes.find((s) => time >= s.start && time < s.start + s.duration)?.id ?? null, file: pngs[i] })), null, 2) + "\n");
-    const sheet = contactSheet(pngs, tmpSheet, proj.fmt)
+    // --alpha: the frames stay RGBA; the sheet shows each one over dark and over a checkerboard.
+    const shown = o.alpha ? pngs.map((f) => backdrop(f, f.replace(/\.png$/, "-backdrop.png"), proj.fmt)) : pngs;
+    // --alpha: say which stills reach the canvas edge (cut off there in the asset).
+    if (o.alpha && !o.json)
+      pngs.forEach((f, i) => {
+        try {
+          const edges = Object.keys(edgeFrames(measureAlpha(f, 1).perFrame, proj.fmt.w, proj.fmt.h));
+          if (edges.length) console.error(`warning: ${id}: at ${times[i].toFixed(2)}s the effect touches the canvas ${edges.join(", ")} edge; it is cut off there`);
+        } catch {}
+      });
+    const sheet = contactSheet(shown, tmpSheet, o.alpha ? { ...proj.fmt, w: proj.fmt.w * 2 } : proj.fmt)
       ? (commitOutput(out, tmpSheet, sheetFile), sheetFile)
       : null;
     if (!o.json) {
@@ -3013,7 +3113,7 @@ function projectSpace(input, o = {}) {
   const native = findRenderer();
   const streaming = isFilm(file) && !data.engine && o.renderer !== 'chrome' && data.renderer !== 'chrome' && !native.missing;
   const results = formats.map(format => {
-    const dims = FILM_FORMATS[format]; if (!dims) throw new Error(`unknown format: ${format}`);
+    const dims = filmFormatSize(format); if (!dims) throw new Error(`unknown format: ${format}`);
     return {format,...storagePreflight({path:o.out ?? path.join(path.dirname(file),'out'),width:dims[0],height:dims[1],fps:data.fps ?? 30,duration,streaming:data.engine ? Boolean(data.engine.stream) : streaming})};
   });
   return {ok:results.every(r=>r.ok), estimates:results, note:'Estimates are advisory; formats/languages run sequentially. Batch manifests reserve concurrent tasks separately.'};

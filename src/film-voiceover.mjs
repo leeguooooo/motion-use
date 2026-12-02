@@ -126,6 +126,10 @@ export function resolveNarration(
             display: map(s.narration, `$.shots.${s.id}.narration`, displayed),
             ...shotDelivery(s, error),
           }));
+  // No narration anywhere and no voice track: a silent film. Narration is a capability the
+  // author picks, never a requirement; a film that narrates some languages must narrate all.
+  const anyVoice = plans.some((p) => Object.values(p.narration ?? {}).some(Boolean)) || (film.tracks ?? []).some((a) => a.role === "voiceover");
+  if (!anyVoice) return { config: null, plans: [], pending: [], tracks: [] };
   const tracks = [],
     pending = [];
   for (const l of languages) {
@@ -136,7 +140,7 @@ export function resolveNarration(
     if (!plans.some((p) => p.narration[l])) {
       error(
         `$.narration.${l}`,
-        "voiceover is required: add narration to shots, a film narration script, or a voiceover audio track; set voiceover:false only when silence is intended",
+        "other languages are narrated: add this language's narration (shots, a film narration script or a voiceover audio track), or drop the language",
       );
       continue;
     }

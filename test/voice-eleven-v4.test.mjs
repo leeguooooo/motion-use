@@ -256,7 +256,7 @@ test("film.json end to end: shot delivery, one take and maxPause reach the reque
   const { initFilm, checkFilm } = await import("../src/film.mjs");
   const { generateFilmNarration } = await import("../src/film-voiceover.mjs");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "motion-use-v4-film-"));
-  initFilm({ lang: "zh", format: "landscape", voiceProfile: null }, dir);
+  initFilm({ template: "story", lang: "zh", format: "landscape", voiceProfile: null }, dir);
   const file = path.join(dir, "film.json"), d = JSON.parse(fs.readFileSync(file, "utf8"));
   d.voiceover = { dir: "voiceover", profile: false, engine: "elevenlabs", voices: { zh: "v" }, model: "eleven_v4", take: "one", delivery: "[calm]", stability: 0.5, maxPause: 0.3 };
   d.shots.forEach((s, i) => { s.narration = { zh: `第${i + 1}句。` }; delete s.delivery; });
