@@ -60,7 +60,14 @@ jobs:
           MOTION_USE_HOME="$RUNNER_TEMP/h" MOTION_USE_BIN_DIR="$RUNNER_TEMP/b" MOTION_USE_SKILL=0 MOTION_USE_ARCHIVE="$(ls dist/motion-use-v*.tar.gz)" sh install.sh
           "$RUNNER_TEMP/b/motion-use" --version
       # motion-render for each platform, built by native.yml
+      - name: take the local hand-off (self-hosted)
+        if: ${{ vars.USE_HOSTED_RUNNERS != 'true' }}
+        run: |
+          d="$HOME/.ci-artifacts/motion-use/$GITHUB_RUN_ID"
+          cp "$d"/motion-render-v*.tar.gz "$d"/motion-render-v*.tar.gz.sha256 dist/
+          rm -rf "$d"
       - uses: actions/download-artifact@v4
+        if: ${{ vars.USE_HOSTED_RUNNERS == 'true' }}
         with:
           pattern: motion-render-*
           path: dist

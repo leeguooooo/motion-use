@@ -112,7 +112,15 @@ jobs:
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           (cd dist && if command -v sha256sum >/dev/null; then sha256sum "$name.tar.gz"; else shasum -a 256 "$name.tar.gz"; fi > "$name.tar.gz.sha256")
           ls -la dist
+      # On the self-hosted build Mac the tarballs go to a local folder per run (release.yml picks them
+      # up there): GitHub artifact storage is not available on this account.
+      - name: hand off locally (self-hosted)
+        if: ${{ vars.USE_HOSTED_RUNNERS != 'true' }}
+        run: |
+          d="$HOME/.ci-artifacts/motion-use/$GITHUB_RUN_ID"
+          mkdir -p "$d" && cp dist/*.tar.gz dist/*.tar.gz.sha256 "$d/"
       - uses: actions/upload-artifact@v4
+        if: ${{ vars.USE_HOSTED_RUNNERS == 'true' }}
         with:
           name: motion-render-${{ matrix.os }}-${{ matrix.arch }}
           path: |

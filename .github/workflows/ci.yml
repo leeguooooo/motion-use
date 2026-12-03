@@ -62,6 +62,8 @@ jobs:
           node bin/motion-use.mjs verify --manifest "$RUNNER_TEMP/film/out/release/release-manifest.json"
       - uses: actions/upload-artifact@v4
         if: always()
+        # artifact storage can be unavailable on this account; the smoke files are only a convenience
+        continue-on-error: true
         with:
           name: smoke-${{ matrix.os }}
           path: |
