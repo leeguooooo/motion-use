@@ -1,3 +1,4 @@
+# Forks (repository owner other than leeguooooo) always run on GitHub-hosted runners: the build Mac is not theirs.
 name: CI
 on:
   push:
@@ -9,11 +10,11 @@ jobs:
   test:
     # GitHub-hosted runners when the repository variable USE_HOSTED_RUNNERS is "true"; otherwise the
     # self-hosted `build` Mac, where fork PRs must not run.
-    if: vars.USE_HOSTED_RUNNERS == 'true' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: (vars.USE_HOSTED_RUNNERS == 'true' || github.repository_owner != 'leeguooooo') || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(vars.USE_HOSTED_RUNNERS == 'true' && '["ubuntu-latest","macos-latest"]' || '["build"]') }}
+        os: ${{ fromJSON((vars.USE_HOSTED_RUNNERS == 'true' || github.repository_owner != 'leeguooooo') && '["ubuntu-latest","macos-latest"]' || '["build"]') }}
     runs-on: ${{ matrix.os == 'build' && fromJSON('["self-hosted","build"]') || matrix.os }}
     env:
       MOTION_USE_NO_UPDATE_CHECK: "1"
@@ -74,8 +75,8 @@ jobs:
   installer:
     # GitHub-hosted runners when the repository variable USE_HOSTED_RUNNERS is "true"; otherwise the
     # self-hosted `build` Mac, where fork PRs must not run.
-    if: vars.USE_HOSTED_RUNNERS == 'true' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ vars.USE_HOSTED_RUNNERS == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","build"]') }}
+    if: (vars.USE_HOSTED_RUNNERS == 'true' || github.repository_owner != 'leeguooooo') || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ (vars.USE_HOSTED_RUNNERS == 'true' || github.repository_owner != 'leeguooooo') && 'ubuntu-latest' || fromJSON('["self-hosted","build"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

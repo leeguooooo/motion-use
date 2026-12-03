@@ -1,3 +1,4 @@
+# Forks (repository owner other than leeguooooo) always run on GitHub-hosted runners: the build Mac is not theirs.
 name: Native renderer
 # Builds motion-render (native/) on each platform's own runner: rusty_v8 and skia-safe download
 # prebuilt V8 and Skia for all four targets, so nothing is cross-compiled. Each build is smoke-tested
@@ -24,10 +25,10 @@ jobs:
         # Self-hosted `build` Mac (Apple Silicon) by default: Linux and Intel-Mac installs then find no
         # motion-render in the release and render in Chrome. USE_HOSTED_RUNNERS=true (repository
         # variable) builds all four platforms on GitHub-hosted runners again.
-        include: ${{ fromJSON(vars.USE_HOSTED_RUNNERS == 'true' && '[{"runner":"macos-15","os":"darwin","arch":"arm64"},{"runner":"macos-15-intel","os":"darwin","arch":"x64"},{"runner":"ubuntu-22.04","os":"linux","arch":"x64"},{"runner":"ubuntu-22.04-arm","os":"linux","arch":"arm64"}]' || '[{"runner":"build","os":"darwin","arch":"arm64"}]') }}
+        include: ${{ fromJSON((vars.USE_HOSTED_RUNNERS == 'true' || github.repository_owner != 'leeguooooo') && '[{"runner":"macos-15","os":"darwin","arch":"arm64"},{"runner":"macos-15-intel","os":"darwin","arch":"x64"},{"runner":"ubuntu-22.04","os":"linux","arch":"x64"},{"runner":"ubuntu-22.04-arm","os":"linux","arch":"arm64"}]' || '[{"runner":"build","os":"darwin","arch":"arm64"}]') }}
     # GitHub-hosted runners when the repository variable USE_HOSTED_RUNNERS is "true"; otherwise the
     # self-hosted `build` Mac, where fork PRs must not run.
-    if: vars.USE_HOSTED_RUNNERS == 'true' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: (vars.USE_HOSTED_RUNNERS == 'true' || github.repository_owner != 'leeguooooo') || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ matrix.runner == 'build' && fromJSON('["self-hosted","build"]') || matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -115,12 +116,12 @@ jobs:
       # On the self-hosted build Mac the tarballs go to a local folder per run (release.yml picks them
       # up there): GitHub artifact storage is not available on this account.
       - name: hand off locally (self-hosted)
-        if: ${{ vars.USE_HOSTED_RUNNERS != 'true' }}
+        if: ${{ (vars.USE_HOSTED_RUNNERS != 'true' && github.repository_owner == 'leeguooooo') }}
         run: |
           d="$HOME/.ci-artifacts/motion-use/$GITHUB_RUN_ID"
           mkdir -p "$d" && cp dist/*.tar.gz dist/*.tar.gz.sha256 "$d/"
       - uses: actions/upload-artifact@v4
-        if: ${{ vars.USE_HOSTED_RUNNERS == 'true' }}
+        if: ${{ (vars.USE_HOSTED_RUNNERS == 'true' || github.repository_owner != 'leeguooooo') }}
         with:
           name: motion-render-${{ matrix.os }}-${{ matrix.arch }}
           path: |
