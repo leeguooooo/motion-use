@@ -3,16 +3,18 @@ on:
   push:
     branches: [main]
   pull_request:
-# Runs on the self-hosted `build` Mac (GitHub-hosted runners are not used on this account).
-# Fork PRs are skipped: their code must not run on that machine.
+# Runners: the self-hosted `build` Mac by default; set the repository variable USE_HOSTED_RUNNERS=true
+# to go back to GitHub-hosted Linux + macOS.
 jobs:
   test:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # GitHub-hosted runners when the repository variable USE_HOSTED_RUNNERS is "true"; otherwise the
+    # self-hosted `build` Mac, where fork PRs must not run.
+    if: vars.USE_HOSTED_RUNNERS == 'true' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
-        os: [build-macos-arm64]
-    runs-on: [self-hosted, build]
+        os: ${{ fromJSON(vars.USE_HOSTED_RUNNERS == 'true' && '["ubuntu-latest","macos-latest"]' || '["build"]') }}
+    runs-on: ${{ matrix.os == 'build' && fromJSON('["self-hosted","build"]') || matrix.os }}
     env:
       MOTION_USE_NO_UPDATE_CHECK: "1"
     steps:
@@ -23,7 +25,7 @@ jobs:
           cache: npm
       - name: ffmpeg
         run: |
-          command -v ffmpeg >/dev/null || brew install ffmpeg
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -q && sudo apt-get install -y -q ffmpeg; else command -v ffmpeg >/dev/null || brew install ffmpeg; fi
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm test
@@ -68,8 +70,10 @@ jobs:
             examples/*/out/stills/**/*.png
           if-no-files-found: ignore
   installer:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, build]
+    # GitHub-hosted runners when the repository variable USE_HOSTED_RUNNERS is "true"; otherwise the
+    # self-hosted `build` Mac, where fork PRs must not run.
+    if: vars.USE_HOSTED_RUNNERS == 'true' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ vars.USE_HOSTED_RUNNERS == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","build"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
