@@ -28,7 +28,7 @@ jobs:
       ref: ${{ inputs.ref || inputs.tag || github.ref }}
   release:
     needs: native
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, build]
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
@@ -49,7 +49,7 @@ jobs:
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$(git rev-parse HEAD)" = "$(git rev-parse "$RELEASE_TAG^{commit}")"
       - name: ffmpeg (the media tests probe and cut real files)
-        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+        run: command -v ffmpeg >/dev/null || brew install ffmpeg
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm test
@@ -70,8 +70,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           assets=(dist/motion-use-v*.tar.gz dist/motion-use-v*.tar.gz.sha256 dist/motion-render-v*.tar.gz dist/motion-render-v*.tar.gz.sha256)
-          test "${#assets[@]}" -eq 10
-          (cd dist && sha256sum -c ./*.sha256)
+          # motion-use + motion-render for darwin-arm64 (the only native build; see native.yml)
+          test "${#assets[@]}" -eq 4
+          (cd dist && shasum -a 256 -c ./*.sha256)
           if gh release view "$RELEASE_TAG" --json isDraft > "$RUNNER_TEMP/release.json"; then
             if test "$(node -p "require(process.env.RUNNER_TEMP + '/release.json').isDraft")" = false; then
               echo "Release $RELEASE_TAG is already public; leaving its immutable assets unchanged"

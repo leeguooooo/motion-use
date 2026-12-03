@@ -3,13 +3,16 @@ on:
   push:
     branches: [main]
   pull_request:
+# Runs on the self-hosted `build` Mac (GitHub-hosted runners are not used on this account).
+# Fork PRs are skipped: their code must not run on that machine.
 jobs:
   test:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+        os: [build-macos-arm64]
+    runs-on: [self-hosted, build]
     env:
       MOTION_USE_NO_UPDATE_CHECK: "1"
     steps:
@@ -20,7 +23,7 @@ jobs:
           cache: npm
       - name: ffmpeg
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -q && sudo apt-get install -y -q ffmpeg; else brew install ffmpeg; fi
+          command -v ffmpeg >/dev/null || brew install ffmpeg
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm test
@@ -65,7 +68,8 @@ jobs:
             examples/*/out/stills/**/*.png
           if-no-files-found: ignore
   installer:
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, build]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
