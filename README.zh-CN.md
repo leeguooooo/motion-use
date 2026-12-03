@@ -41,6 +41,7 @@ motion-use render ./study --allow-code --quality draft
 
 ```bash
 motion-use render my-film --allow-code --no-captions --no-bgm
+motion-use render fx --allow-code --alpha --scale 0.5   # 透明底特效素材：PNG 序列、精灵图、带透明的 WebM/MOV
 motion-use handoff my-film --out ./editing-package
 motion-use handoff --check --out ./editing-package
 motion-use concat parts.json --out ./joined --release  # 长片分段拼接，整体归一响度与验收
@@ -80,7 +81,7 @@ motion-use beats 歌曲.wav                    # 卡歌曲节拍：速度、第�
 
 **导演，不是堆幻灯片。** `film.json` 先用 `look` 锁定全片画风：一句话的风格、一套色板、角色怎么处理。每个镜头写清画面里的物、它自己在做什么、镜头怎么动。校验会标出幻灯片式的写法：“出现、展示、淡入”这类动词，开头和结尾都是字卡，连续三镜同一个运镜，整片没有一次快动作，以及蓝紫色板。绘图工具包给 `draw.js` 提供脉冲运镜（停住 → 0.28 秒快推 / 0.30 秒横移 / 0.17 秒砸入 → 停住），还有缓动和弹簧、12 fps 步进、手绘线、白板手写、色板和纸张纹理。渲染后，交付检查在成片上测运动：读起来像翻页 PPT、片中出现空画面、大面积蓝紫的影片不予交付，除非写明理由。方法参考了 [huashu-art-motion](https://github.com/alchaincyf/huashu-art-motion)（MIT），详见 [references/directing.md](references/directing.md)，八种解说画风见 [references/grammars.md](references/grammars.md)。
 
-镜头编排由 agent 写，CLI 不会把每段文字自动变成一个场景。每个镜头都有目的和看得见的动作。画面是时间的纯函数，所以同一个物体可以跨镜头延续，镜头可以跟着它走，动作可以对齐音乐的节拍网格。默认必须有旁白：按镜头写好，再生成或导入语音。渲染时会自动生成缺失的旁白；语音缺失、超长或没有混进成片，渲染都会失败。只有刻意不要旁白的片子才用 `voiceover:false`。可选的子帧采样能加运动模糊。字体和指定的图片会预加载；本地浏览器打包文件可以准备更复杂的渲染器，比如上面毛线案例用的 three.js 场景。
+镜头编排由 agent 写，CLI 不会把每段文字自动变成一个场景。镜头可以写目的和动作，也可以不写。画面是时间的纯函数，所以同一个物体可以跨镜头延续，镜头可以跟着它走，动作可以对齐音乐的节拍网格。旁白可选：片子需要声音时按镜头写好，再生成或导入语音。渲染时会自动生成缺失的旁白；写了的旁白超长或没有混进成片，渲染会失败。可选的子帧采样能加运动模糊。字体和指定的图片会预加载；本地浏览器打包文件可以准备更复杂的渲染器，比如上面毛线案例用的 three.js 场景。
 
 起步模板是一份可改的绘制练习，不是做好的广告，请按题材换掉它的编排。[OCS 片子](examples/ocs-film/film.json)演示了另一种做法：大号的 agent 名字收缩成两个端点，一条消息穿过去，展开成唤醒的脉冲，再收成标志。它是示意流程，不是真实消息投递的录屏。
 

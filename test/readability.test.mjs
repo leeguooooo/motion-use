@@ -79,7 +79,7 @@ test("reading check: a backspaced line is judged once, as the full line, not per
 
 test("shot text that cannot be read inside its shot window is a validate warning", () => {
   const d = temp();
-  initFilm({ lang: "en", format: "landscape" }, d);
+  initFilm({ template: "story", lang: "en", format: "landscape" }, d);
   const data = JSON.parse(fs.readFileSync(path.join(d, "film.json"), "utf8"));
   data.voiceover = false;
   const shot = data.shots[1];
@@ -145,7 +145,7 @@ const chrome = async () => {
 test("text check on a real film: grey on grey and a 1 s callout are flagged; white on near-black is not", { timeout: 180000 }, async (t) => {
   if (!(await chrome())) return t.skip("no Chrome for rendering");
   const dir = temp();
-  initFilm({ lang: "en", format: "landscape" }, dir);
+  initFilm({ template: "story", lang: "en", format: "landscape" }, dir);
   const file = path.join(dir, "film.json");
   const data = JSON.parse(fs.readFileSync(file, "utf8"));
   Object.assign(data, { voiceover: false, music: "none", duration: 3, shots: [{ id: "only", start: 0, end: 3, purpose: "probe", action: "two labels and a callout" }] });
@@ -179,7 +179,7 @@ test("contrast check on a real film: a wide halo is judged as the backdrop; a ha
   const haveChrome = await chrome();
   if (!haveChrome && !native?.bin) return t.skip("no renderer for the probe");
   const dir = temp();
-  initFilm({ lang: "en", format: "landscape" }, dir);
+  initFilm({ template: "story", lang: "en", format: "landscape" }, dir);
   const file = path.join(dir, "film.json");
   const data = JSON.parse(fs.readFileSync(file, "utf8"));
   Object.assign(data, { voiceover: false, music: "none", duration: 2, shots: [{ id: "only", start: 0, end: 2, purpose: "probe", action: "map labels" }] });
@@ -230,7 +230,7 @@ test("busy check: a large title over a picture full of edges is flagged with its
 test("busy check on a real film: a title over a shot with its own big words is flagged; gradient, halo and plate are not (#131)", { timeout: 180000 }, async (t) => {
   if (!(await chrome())) return t.skip("no Chrome for rendering");
   const dir = temp();
-  initFilm({ lang: "zh", format: "landscape" }, dir);
+  initFilm({ template: "story", lang: "zh", format: "landscape" }, dir);
   const file = path.join(dir, "film.json");
   const data = JSON.parse(fs.readFileSync(file, "utf8"));
   Object.assign(data, { voiceover: false, music: "none", duration: 4, shots: [{ id: "only", start: 0, end: 4, purpose: "probe", action: "hook titles over shots" }] });

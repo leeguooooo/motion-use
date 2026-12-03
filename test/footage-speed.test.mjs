@@ -126,7 +126,7 @@ test("many spans and a variable-frame-rate recording keep the file on the map", 
 
 test("narration lines anchored to footage land at film time and are pushed when the previous line still speaks", { skip: !hasFfmpeg }, () => {
   const d = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "mu-anchor-"));
-  initFilm({ lang: "en", format: "landscape" }, d);
+  initFilm({ template: "story", lang: "en", format: "landscape" }, d);
   const data = JSON.parse(fs.readFileSync(path.join(d, "film.json"), "utf8"));
   recording(path.join(d, "rec.mp4"));
   const r = speedFootage(path.join(d, "rec.mp4"), { out: path.join(d, "footage", "fast.mp4"), minSegment: 0.5, marks: { pattern: 2 } });
@@ -176,7 +176,7 @@ test("narration lines anchored to footage land at film time and are pushed when 
 test("a four-minute 30fps clip fits the footage budget, which is shared by all clips", { skip: !hasFfmpeg }, (t) => {
   const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "mu-footage-budget-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  initFilm({ lang: "en", format: "landscape" }, dir);
+  initFilm({ template: "story", lang: "en", format: "landscape" }, dir);
   ff("-f", "lavfi", "-i", "color=s=32x32:r=1:d=240", "-c:v", "libx264", path.join(dir, "clip.mp4"));
   const film = JSON.parse(fs.readFileSync(path.join(dir, "film.json"), "utf8"));
   film.duration = 240;

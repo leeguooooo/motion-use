@@ -14,7 +14,7 @@ const UI = ["type", "delete", "select", "pop", "tick", "rise"];
 
 function film() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mu-pitch-"));
-  initFilm({ lang: "en", format: "landscape" }, dir);
+  initFilm({ template: "story", lang: "en", format: "landscape" }, dir);
   const data = JSON.parse(fs.readFileSync(path.join(dir, "film.json"), "utf8"));
   data.voiceover = false;
   return { dir, data };

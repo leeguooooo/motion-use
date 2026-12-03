@@ -1293,6 +1293,190 @@ window.__filmKit = function (view, film) {
     return shot.start + 0.1 + (voiced * i) / Math.max(1, text.length) + off;
   }
 
+
+  // ---------------------------------------------------------------- effects (mechanisms, no looks)
+  // All pure functions of t: the same frame draws the same pixels in any order.
+
+  // Particles emitted at once (burst) or over a window, each with its own random draws. Returns the
+  // live ones with position, velocity, age and life progress p (0–1); you draw them.
+  // Motion is closed form with linear drag k and gravity g (px/s²), so any t is exact.
+  function particles(t, { seed = 1, count = 40, at = 0, over = 0, x = 0, y = 0, angle = -Math.PI / 2, spread = Math.PI * 2, speed = [200, 600], life = [0.4, 1], gravity = 0, drag = 0, size = [4, 10] } = {}) {
+    const R = rng(seed),
+      pick = (v) => (Array.isArray(v) ? lerp(v[0], v[1], R()) : v),
+      out = [];
+    for (let i = 0; i < count; i++) {
+      const born = at + (over > 0 ? (over * i) / count + R() * (over / count) : 0),
+        dir = angle + (R() - 0.5) * spread,
+        v = pick(speed),
+        L = pick(life),
+        s = pick(size),
+        r = R();
+      const a = t - born;
+      if (a < 0 || a > L) continue;
+      const vx = Math.cos(dir) * v,
+        vy = Math.sin(dir) * v;
+      let px, py, cvx, cvy;
+      if (drag > 0) {
+        const e = Math.exp(-drag * a);
+        px = x + (vx * (1 - e)) / drag;
+        py = y + (vy * (1 - e)) / drag + (gravity / drag) * a - (gravity / (drag * drag)) * (1 - e);
+        cvx = vx * e;
+        cvy = vy * e + (gravity / drag) * (1 - e);
+      } else {
+        px = x + vx * a;
+        py = y + vy * a + 0.5 * gravity * a * a;
+        cvx = vx;
+        cvy = vy + gravity * a;
+      }
+      out.push({ i, x: px, y: py, vx: cvx, vy: cvy, age: a, life: L, p: a / L, size: s, angle: dir, rand: r });
+    }
+    return out;
+  }
+
+  // A jagged bolt from a to b: midpoint displacement with a fixed seed. Returns {points, forks}
+  // (forks are shorter polylines that leave the main one). Draw them with glowLine.
+  function bolt(a, b, { seed = 1, detail = 4, jag = 0.22, forks = 2, forkLength = 0.35 } = {}) {
+    const R = rng(seed);
+    let pts = [a, b];
+    let amp = Math.hypot(b[0] - a[0], b[1] - a[1]) * jag;
+    for (let d = 0; d < detail; d++) {
+      const next = [pts[0]];
+      for (let i = 1; i < pts.length; i++) {
+        const [x0, y0] = pts[i - 1],
+          [x1, y1] = pts[i],
+          len = Math.hypot(x1 - x0, y1 - y0) || 1,
+          off = (R() - 0.5) * 2 * amp;
+        next.push([(x0 + x1) / 2 + (-(y1 - y0) / len) * off, (y0 + y1) / 2 + ((x1 - x0) / len) * off], pts[i]);
+      }
+      pts = next;
+      amp *= 0.55;
+    }
+    const out = [];
+    for (let f = 0; f < forks; f++) {
+      const from = Math.floor(lerp(0.2, 0.7, R()) * (pts.length - 1)),
+        [sx, sy] = pts[from],
+        main = Math.atan2(b[1] - a[1], b[0] - a[0]),
+        dir = main + (R() < 0.5 ? -1 : 1) * lerp(0.4, 0.9, R()),
+        len = Math.hypot(b[0] - a[0], b[1] - a[1]) * forkLength * lerp(0.6, 1, R());
+      out.push({ from: from / (pts.length - 1), points: bolt([sx, sy], [sx + Math.cos(dir) * len, sy + Math.sin(dir) * len], { seed: seed * 31 + f + 7, detail: Math.max(2, detail - 2), jag, forks: 0 }).points });
+    }
+    return { points: pts, forks: out };
+  }
+
+  // A polyline drawn as a light: wide soft halo, a mid band and a hot core, each blurred.
+  // Draw the part from `from` to `to` (0–1 along its length) to grow or retract it; taper (0–1) is
+  // the width left at the far end (1: even, 0.3: thins out like a bolt's tip).
+  function glowLine(c, points, { color = "#7fd0ff", halo = color, core = "#ffffff", width = 12 * unit, alpha = 1, from = 0, to = 1, taper = 1 } = {}) {
+    const part = from <= 0 && to >= 1 ? points : subpath(points, from, to);
+    if (part.length < 2 || !(alpha > 0)) return;
+    const L = pathLength(part) || 1;
+    const trace = (w) => {
+      if (taper >= 1) {
+        c.lineWidth = w;
+        c.beginPath();
+        c.moveTo(part[0][0], part[0][1]);
+        for (let i = 1; i < part.length; i++) c.lineTo(part[i][0], part[i][1]);
+        c.stroke();
+        return;
+      }
+      // Tapered: one segment at a time, its width set by how far along the whole line it sits.
+      let d = 0;
+      for (let i = 1; i < part.length; i++) {
+        const s = Math.hypot(part[i][0] - part[i - 1][0], part[i][1] - part[i - 1][1]);
+        c.lineWidth = w * lerp(1, taper, (from + ((d + s / 2) / L) * (to - from)) / 1);
+        c.beginPath();
+        c.moveTo(part[i - 1][0], part[i - 1][1]);
+        c.lineTo(part[i][0], part[i][1]);
+        c.stroke();
+        d += s;
+      }
+    };
+    c.save();
+    c.lineCap = "round";
+    c.lineJoin = "round";
+    for (const [w, col, blur, a] of [[4, halo, 5, 0.45], [2, color, 2, 0.9], [0.8, core, 0.6, 1]]) {
+      c.globalAlpha = alpha * a;
+      c.strokeStyle = col;
+      c.shadowColor = col;
+      c.shadowBlur = width * blur;
+      trace(width * w);
+    }
+    c.restore();
+  }
+  function subpath(points, from, to) {
+    const L = pathLength(points),
+      a = clamp(from) * L,
+      b = clamp(to) * L,
+      out = [];
+    let d = 0;
+    for (let i = 1; i < points.length; i++) {
+      const [x0, y0] = points[i - 1],
+        [x1, y1] = points[i],
+        s = Math.hypot(x1 - x0, y1 - y0);
+      const lo = Math.max(a, d),
+        hi = Math.min(b, d + s);
+      if (hi >= lo && s > 0) {
+        const p0 = (lo - d) / s,
+          p1 = (hi - d) / s;
+        if (!out.length) out.push([lerp(x0, x1, p0), lerp(y0, y1, p0)]);
+        out.push([lerp(x0, x1, p1), lerp(y0, y1, p1)]);
+      }
+      d += s;
+    }
+    return out;
+  }
+
+  // A soft cloud (smoke, a fireball, dust) of overlapping lobes drawn on its own layer first, so
+  // the overlaps do not stack alpha into rings. fill: a colour, or (lobe) => colour/gradient.
+  const puffLayer = { canvas: null };
+  function puff(c, x, y, r, { seed = 1, lobes = 9, spread = 0.55, fill = "#888888", alpha = 1, blur = 0.15, squash = 1 } = {}) {
+    if (!(r > 0) || !(alpha > 0)) return;
+    const R = rng(seed),
+      size = Math.ceil(r * 2 * (1 + spread) + r * blur * 4);
+    let L = puffLayer.canvas;
+    if (!L || L.width < size || L.height < size) {
+      L = puffLayer.canvas = document.createElement("canvas");
+      L.width = L.height = Math.max(size, L?.width ?? 0);
+    }
+    const g = L.getContext("2d"),
+      o = size / 2;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, size, size);
+    g.filter = blur > 0 ? "blur(" + (r * blur).toFixed(1) + "px)" : "none";
+    for (let i = 0; i < lobes; i++) {
+      const ang = R() * Math.PI * 2,
+        dist = r * spread * Math.sqrt(R()),
+        lr = r * lerp(0.45, 0.8, R()),
+        lx = o + Math.cos(ang) * dist,
+        ly = o + Math.sin(ang) * dist * squash;
+      g.fillStyle = typeof fill === "function" ? fill({ i, x: lx, y: ly, r: lr, g }) : fill;
+      g.beginPath();
+      g.arc(lx, ly, lr, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.filter = "none";
+    c.save();
+    c.globalAlpha *= alpha;
+    c.drawImage(L, 0, 0, size, size, x - o, y - o, size, size);
+    c.restore();
+  }
+
+  // An expanding ring (a shockwave, a ripple on the ground): k is progress 0–1; squash < 1 lays it flat.
+  function shockwave(c, x, y, k, { radius = 300 * unit, from = 0.1, width = 14 * unit, color = "#ffffff", glow = color, squash = 1, fade = true } = {}) {
+    if (!(k > 0) || k >= 1) return;
+    const r = radius * lerp(from, 1, easings.expoOut(k));
+    c.save();
+    c.globalAlpha *= fade ? (1 - k) ** 1.3 : 1;
+    c.strokeStyle = color;
+    c.shadowColor = glow;
+    c.shadowBlur = width * 2;
+    c.lineWidth = width * (1 - 0.7 * k);
+    c.beginPath();
+    c.ellipse(x, y, r, r * squash, 0, 0, Math.PI * 2);
+    c.stroke();
+    c.restore();
+  }
+
   return {
     shotTime,
     rhythmPhase,
@@ -1346,6 +1530,13 @@ window.__filmKit = function (view, film) {
     // Under motionBlur a step change blends two poses in that one frame.
     step: (t, fps = 12) => Math.floor(t * fps + 1e-6) / fps,
     zlerp,
+    lerp,
+    clamp,
+    particles,
+    bolt,
+    glowLine,
+    puff,
+    shockwave,
     pulse: PULSE,
     slam: (t, at, o = {}) => (t < at ? 0 : slamK((t - at) / (o.dur ?? PULSE.slam), o.from, o.under)),
     camera,

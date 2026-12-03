@@ -46,6 +46,14 @@ import { validateRhythm } from "./rhythm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const FILM_FORMATS = { ...FORMATS, square: [1440, 1440] };
+/** [w, h] of a film format: landscape, vertical, square, or a custom "WxH" (even sides, 64–4096). */
+export function filmFormatSize(f) {
+  if (Object.hasOwn(FILM_FORMATS, f)) return FILM_FORMATS[f];
+  const m = /^(\d{2,4})x(\d{2,4})$/.exec(String(f));
+  if (!m) return null;
+  const [w, h] = [Number(m[1]), Number(m[2])];
+  return w % 2 || h % 2 || w < 64 || h < 64 || w > 4096 || h > 4096 ? null : [w, h];
+}
 const MAX_FOOTAGE_FRAMES = 7200;
 const finite = (x, min, max) => Number.isFinite(x) && x >= min && x <= max;
 const inside = (base, file) => {
@@ -114,6 +122,10 @@ export function validateFilm(
   };
   if (!data || typeof data !== "object" || Array.isArray(data))
     return { errors: [{ path: "$", message: "a film object" }], warnings };
+  // Only what drawing needs is required: name, duration and a composition. Everything else has a
+  // default (one language, one format, 30 fps, one shot over the whole film, no copy, no sound).
+  data = { fps: 30, languages: ["zh"], formats: ["landscape"], copy: {}, ...data };
+  if (data.shots === undefined && finite(data.duration, 1, 3600)) data.shots = [{ id: "main", start: 0, end: data.duration }];
   try { resolveNarrationCheckConfig(data); } catch (e) { error("$.narrationCheck", e.message); }
   const teaching = validateTeaching(data.teaching, { duration: data.duration });
   errors.push(...teaching.errors); warnings.push(...teaching.warnings);
@@ -150,10 +162,14 @@ export function validateFilm(
     }
   }
   if (!FPS_VALUES.includes(data.fps)) error("$.fps", "24, 25, 30 or 60");
+  for (const k of ["width", "height", "size", "resolution", "canvas"])
+    if (data[k] !== undefined) warnings.push({ path: `$.${k}`, message: 'not a film field and ignored: set the canvas with formats, e.g. ["1400x1920"]' });
+  if (data.anchor !== undefined && (!Array.isArray(data.anchor) || data.anchor.length !== 2 || !data.anchor.every((v) => Number.isFinite(v))))
+    error("$.anchor", "[x, y] in canvas pixels: the point an alpha asset is placed by (render --alpha reports it in frame pixels)");
   if (data.pace !== undefined && !finite(data.pace, 0.5, 2)) error("$.pace", "speech and retime pace multiplier, 0.5–2 (1.25 is faster); regenerate voiceover then retime");
   for (const [key, allowed] of [
     ["languages", null],
-    ["formats", Object.keys(FILM_FORMATS)],
+    ["formats", filmFormatSize],
   ]) {
     const v = data[key];
     if (
@@ -165,14 +181,14 @@ export function validateFilm(
         (x) =>
           typeof x !== "string" ||
           (allowed
-            ? !allowed.includes(x)
+            ? !allowed(x)
             : !/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(x)),
       )
     )
       error(
         `$.${key}`,
         allowed
-          ? `unique formats: ${allowed.join(", ")}`
+          ? 'unique formats: landscape, vertical, square, or a custom "WxH" such as "1400x1920" (even sides, 64–4096)'
           : "1–4 unique language codes",
       );
   }
@@ -334,7 +350,7 @@ export function validateFilm(
   if (!data.copy || typeof data.copy !== "object" || Array.isArray(data.copy))
     error("$.copy", "visible text keyed by language, used for font subsetting");
   for (const lang of Array.isArray(data.languages) ? data.languages : []) {
-    const c = data.copy?.[lang];
+    const c = data.copy?.[lang] ?? {};
     if (!c || typeof c !== "object" || Array.isArray(c))
       error(`$.copy.${lang}`, "an object of text strings");
     else
@@ -343,7 +359,7 @@ export function validateFilm(
   }
   const shots = Array.isArray(data.shots) ? data.shots : [];
   if (!shots.length || shots.length > 60)
-    error("$.shots", "1–60 shots, including a purpose and visible action");
+    error("$.shots", "1–60 shots (omit shots for one shot over the whole film)");
   const ids = new Set();
   let end = 0;
   shots.forEach((s, i) => {
@@ -364,8 +380,8 @@ export function validateFilm(
         "shots must cover the timeline without gaps or overlaps",
       );
     end = s.end;
-    text(s.purpose, `${p}.purpose`);
-    text(s.action, `${p}.action`);
+    if (s.purpose !== undefined) text(s.purpose, `${p}.purpose`);
+    if (s.action !== undefined) text(s.action, `${p}.action`);
     if (s.duration !== undefined && s.duration !== "narration") error(`${p}.duration`, '"narration" for retime; start/end remain the execution timeline');
     if (s.tail !== undefined && !finite(s.tail, 0, 10)) error(`${p}.tail`, "narration tail seconds, 0–10");
     if (s.authoredDuration !== undefined && !finite(s.authoredDuration, 1 / data.fps, 3600)) error(`${p}.authoredDuration`, "original choreography duration, at least one frame and at most 3600 seconds; use M.shotTime(t, id)");
@@ -787,18 +803,15 @@ function chapterChecks(shots, warn) {
 
 function directingChecks(data, shots, error, warn) {
   const look = data.look;
-  if (look === undefined)
-    warn(
-      "$.look",
-      'lock one style and palette for the whole film: {"style": "...", "palette": "paper"}',
-    );
+  if (look === undefined);
   else if (!look || typeof look !== "object" || Array.isArray(look))
     error("$.look", "{style, palette, character?, allowBluePurple?, allowStatic?}");
   else {
-    if (typeof look.style !== "string" || !look.style.trim())
+    if (look.style !== undefined && (typeof look.style !== "string" || !look.style.trim()))
       error("$.look.style", "one sentence naming the single style of the whole film");
     const pal = look.palette;
-    if (typeof pal === "string") {
+    if (pal === undefined);
+    else if (typeof pal === "string") {
       if (!PALETTES.includes(pal))
         error("$.look.palette", `a palette name (${PALETTES.join(", ")}) or 3–6 hex colors`);
     } else if (
@@ -812,7 +825,7 @@ function directingChecks(data, shots, error, warn) {
         warn("$.look.palette", "more than 6 colors: one accent points at one thing per shot");
       const bp = pal.filter(bluePurpleHex);
       if (bp.length && !look.allowBluePurple)
-        error(
+        warn(
           "$.look.palette",
           `blue-purple ${bp.join(" ")} reads as the generic AI look; choose another color, or set look.allowBluePurple to the reason the subject needs it`,
         );
@@ -1011,6 +1024,11 @@ export function initFilm(o, dir) {
       throw new BriefError(
         `${f} already exists; choose a fresh project directory`,
       );
+  // Default: the smallest film that renders (film.json + draw.js). Narration, music, a brief, a
+  // look, shot plans and review files come with --template story, or are added by hand when wanted.
+  const template = o.template ?? (["tutorial", "tech-review"].includes(o.mode) || o.setting !== undefined || o.speaker !== undefined ? "story" : "minimal");
+  if (!["minimal", "fx", "story"].includes(template)) throw new BriefError("--template: minimal, fx or story");
+  if (template !== "story") return initSmall(o, dir, template, { target, draw });
   const data = JSON.parse(
     fs.readFileSync(path.join(ROOT, "templates", "film", "film.json"), "utf8"),
   );
@@ -1049,7 +1067,7 @@ export function initFilm(o, dir) {
     throw new BriefError("--name must be a lowercase slug");
   if (
     !data.formats.length ||
-    data.formats.some((f) => !Object.hasOwn(FILM_FORMATS, f))
+    data.formats.some((f) => !filmFormatSize(f))
   )
     throw new BriefError("--format: landscape, vertical or square");
   if (
@@ -1087,6 +1105,33 @@ export function initFilm(o, dir) {
   fs.copyFileSync(path.join(ROOT,"templates","film","SOURCES.md"),sources);
   fs.mkdirSync(path.join(dir,"reviews"),{recursive:true});
   return { ok: true, film: target, composition: draw, director, sources, script:path.join(dir,"SCRIPT.md"), mode: "film" };
+}
+
+/** init --template minimal|fx: film.json with only what drawing needs, and a short draw.js. */
+function initSmall(o, dir, template, { target, draw }) {
+  const fx = template === "fx";
+  const data = { version: 1, kind: "film", name: o.name ?? (fx ? "effect" : "my-film"), duration: fx ? 1.5 : 10, fps: 30, languages: ["zh"], formats: [fx ? "vertical" : "landscape"], composition: "composition/draw.js" };
+  const brief = {};
+  for (const k of ["subject", "purpose", "audience", "tone"]) if (typeof o[k] === "string" && o[k].trim()) brief[k] = o[k].trim();
+  if (o.length !== undefined) {
+    const n = Number(o.length);
+    if (!finite(n, 1, 3600)) throw new BriefError("--length: seconds, 1–3600");
+    data.duration = n;
+  }
+  if (Object.keys(brief).length) data.brief = brief;
+  if (o.lang) data.languages = o.lang.split(",");
+  if (o.format) data.formats = o.format.split(",");
+  if (o.palette) {
+    const hex = o.palette.split(",").map((x) => x.trim());
+    data.look = { palette: hex.length > 1 ? hex : o.palette.trim() };
+  }
+  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(data.name)) throw new BriefError("--name must be a lowercase slug");
+  if (!data.formats.length || data.formats.some((f) => !filmFormatSize(f))) throw new BriefError('--format: landscape, vertical, square or "WxH"');
+  if (!data.languages.length || data.languages.some((l) => !/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(l))) throw new BriefError("--lang: language codes such as zh,en");
+  fs.mkdirSync(path.dirname(draw), { recursive: true });
+  fs.writeFileSync(target, JSON.stringify(data, null, 2) + "\n");
+  fs.copyFileSync(path.join(ROOT, "templates", "film", template, "draw.js"), draw);
+  return { ok: true, film: target, composition: draw, mode: "film", template };
 }
 
 // Subtitles for the narration actually placed in this language: cues timed by the voice
@@ -1135,13 +1180,14 @@ export const safeBox = (w, h) =>
     ? { x: w * 0.06, y: h * 0.1, w: w * 0.8, h: h * 0.66 }
     : { x: w * 0.05, y: h * 0.06, w: w * 0.9, h: h * 0.88 };
 
-export async function buildFilm(film, lang, format, outDir, { range = null, guides = false, noCaptions = false, noBgm = false, progress = () => {} } = {}) {
+export async function buildFilm(film, lang, format, outDir, { range = null, guides = false, noCaptions = false, noBgm = false, alpha = false, progress = () => {} } = {}) {
   claimDir(outDir);
-  const [w, h] = FILM_FORMATS[format],
+  const [w, h] = filmFormatSize(format),
     fmt = { w, h, vertical: h > w, name: format };
   // With an external engine the page is a transparent layer over its frames (or empty, carrying
   // only the sound): nothing paints a background, and blur would average against transparency.
-  const overlay = film.engine?.type === "command";
+  // An alpha asset (render --alpha) is the same transparent page with nothing underneath.
+  const overlay = film.engine?.type === "command" || alpha;
   // Copy declared assets only. Never sweep a project folder containing credentials.
   fs.mkdirSync(path.join(outDir, "composition"));
   if (film.source) fs.copyFileSync(film.source, path.join(outDir, "composition", "draw.js"));
@@ -1288,7 +1334,7 @@ export async function buildFilm(film, lang, format, outDir, { range = null, guid
     bpm: film.bpm,
     lang,
     format,
-    copy: film.copy[lang],
+    copy: film.copy?.[lang] ?? {},
     shots: film.shots,
     rhythm: film.rhythm ?? null,
     motionBlur: overlay ? { samples: 1, shutter: 0 } : (film.motionBlur ?? { samples: 1, shutter: 0 }),
@@ -1340,7 +1386,7 @@ export async function buildFilm(film, lang, format, outDir, { range = null, guid
     ]),
     narrationStem,
     narrationTracks: voiceTracks,
-    narrationRequired: film.voiceover !== false,
+    narrationRequired: film.voiceover !== false && Boolean(film.narrationConfig),
     overlay,
     config,
     // the sound of this cut, for the native mix (src/mix.mjs)

@@ -57,7 +57,7 @@ motion-use beats song.wav                    # cut to a song: tempo, first downb
 
 **Directing, not decorating.** `film.json` locks one `look` (a style sentence, a palette, the character approach). Each shot names an object, what it does and its camera move, and validation flags slideshow habits: presentation verbs, text-led openings and endings, the same move three times, no fast move at all, blue-purple palettes. The drawing kit gives `draw.js` a pulse camera (hold → 0.28 s push / 0.30 s pan / 0.17 s slam → hold), easings and springs, 12 fps stepping, hand-drawn lines, whiteboard writing, palettes and paper texture. After rendering, motion lights measured on the MP4 fail a film that reads as a slideshow, has empty mid-film frames, or is mostly blue-purple, unless you record why. The method follows [huashu-art-motion](https://github.com/alchaincyf/huashu-art-motion) (MIT); see [references/directing.md](references/directing.md) and the eight explainer looks in [references/grammars.md](references/grammars.md).
 
-The agent writes the choreography; the CLI does not turn every paragraph into a scene. Shots have a purpose and visible action. The drawing is a pure function of time, so a shape can carry between shots, the camera can follow it, and motion can align with the audio beat grid. Narration is required by default: write it per shot, then generate or import the speech. Render automatically generates missing narration; it fails if speech is missing, overlong or absent from the delivered mix. Use `voiceover:false` only for deliberately unnarrated films. Optional subframe sampling adds motion blur. Fonts and named images preload; local browser bundles can prepare more complex renderers.
+The agent writes the choreography; the CLI does not turn every paragraph into a scene. Shots can carry a purpose and a visible action, or nothing. The drawing is a pure function of time, so a shape can carry between shots, the camera can follow it, and motion can align with the audio beat grid. Narration is optional: write it per shot when the film needs a voice, then generate or import the speech. Render generates missing narration and fails if a written line is overlong or absent from the delivered mix. Optional subframe sampling adds motion blur. Fonts and named images preload; local browser bundles can prepare more complex renderers.
 
 The starter is an editable drawing study, not a finished ad. Replace its choreography for the subject. The [OCS film](examples/ocs-film/film.json) demonstrates another approach: large agent names compress into endpoints; one message travels, expands into a wake pulse, then resolves into the wordmark. It is an illustrated workflow, not a recording of actual message delivery.
 
@@ -162,6 +162,7 @@ motion-use catalog --out ./gallery        # local live previews, pause and scrub
 motion-use study parallax-tour ./study    # the same implementation as a renderable film
 motion-use render ./study --allow-code --quality draft
 motion-use render my-film --allow-code --no-captions --no-bgm
+motion-use render fx --allow-code --alpha --scale 0.5   # transparent effect asset: PNG frames, sprite sheet, WebM/MOV with alpha
 motion-use handoff my-film --out ./editing-package
 motion-use handoff --check --out ./editing-package
 motion-use concat parts.json --out ./joined --release

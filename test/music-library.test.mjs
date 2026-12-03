@@ -67,7 +67,7 @@ test("loop: a short song repeats on 4-bar phrases with a crossfade; a long one p
 
 test("audition: one mix per candidate under the same narration; choose writes film.json only then", () => {
   const dir = fs.mkdtempSync(path.join(tmp, "film-"));
-  initFilm({ lang: "zh", format: "landscape", setting: "meeting-explainer" }, dir);
+  initFilm({ template: "story", lang: "zh", format: "landscape", setting: "meeting-explainer" }, dir);
   const filmFile = path.join(dir, "film.json");
   assert.equal(JSON.parse(fs.readFileSync(filmFile, "utf8")).music, "none", "explainer init does not start from the synthesized score");
   const a = path.join(tmp, "a.mp3"), b = path.join(tmp, "b.mp3");
@@ -102,7 +102,7 @@ test("audition: one mix per candidate under the same narration; choose writes fi
 
 test("validate: an explainer delivering synthesized music is a high warning; a feed film is not", () => {
   const dir = fs.mkdtempSync(path.join(tmp, "val-"));
-  initFilm({ lang: "zh", format: "landscape" }, dir);
+  initFilm({ template: "story", lang: "zh", format: "landscape" }, dir);
   const data = JSON.parse(fs.readFileSync(path.join(dir, "film.json"), "utf8"));
   const has = (d, id) => validateFilm(d, dir).warnings.some((w) => w.message.includes(id));
   assert.ok(!has(data, "explainer-synth-music"));
@@ -178,14 +178,14 @@ test("music.duck: a dB number or {mode, duckTo, attack, release}; bad keys are n
   assert.deepEqual(paths, ["$.music.duck.mode", "$.music.duck.duckTo", "$.music.duck.atack"]);
   assert.ok(lib.duckProblems("loud").length);
   const dir = fs.mkdtempSync(path.join(tmp, "duckval-"));
-  initFilm({ lang: "zh", format: "landscape" }, dir);
+  initFilm({ template: "story", lang: "zh", format: "landscape" }, dir);
   const data = JSON.parse(fs.readFileSync(path.join(dir, "film.json"), "utf8"));
   assert.ok(validateFilm({ ...data, music: { file: "x.wav", duck: { release: -1 } } }, dir).errors.some((e) => e.path === "$.music.duck.release"));
 });
 
 test("audition ducks as the film will: its duck settings in the mix and report, and choose keeps them", () => {
   const dir = fs.mkdtempSync(path.join(tmp, "film-duck-"));
-  initFilm({ lang: "zh", format: "landscape", setting: "meeting-explainer" }, dir);
+  initFilm({ template: "story", lang: "zh", format: "landscape", setting: "meeting-explainer" }, dir);
   const filmFile = path.join(dir, "film.json");
   const a = path.join(tmp, "duck-a.mp3");
   fs.writeFileSync(a, "a");
@@ -213,7 +213,7 @@ let ffmpeg = true;
 try { execFileSync("ffmpeg", ["-version"], { stdio: "ignore" }); } catch { ffmpeg = false; }
 test("build: a licensed song shorter than the film loops with crossfades, ducked and faded", { skip: !ffmpeg && "ffmpeg missing" }, async () => {
   const dir = fs.mkdtempSync(path.join(tmp, "loop-"));
-  initFilm({ lang: "zh", format: "landscape" }, dir);
+  initFilm({ template: "story", lang: "zh", format: "landscape" }, dir);
   const filmFile = path.join(dir, "film.json");
   const data = JSON.parse(fs.readFileSync(filmFile, "utf8"));
   execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=4", "-ac", "2", path.join(dir, "song.wav")]);
@@ -232,7 +232,7 @@ test("build: a licensed song shorter than the film loops with crossfades, ducked
 
 test("build: narration ducks the licensed track by sentence; mode signal lets it up in the pause", { skip: !ffmpeg && "ffmpeg missing" }, async () => {
   const dir = fs.mkdtempSync(path.join(tmp, "duckbuild-"));
-  initFilm({ lang: "zh", format: "landscape" }, dir);
+  initFilm({ template: "story", lang: "zh", format: "landscape" }, dir);
   const filmFile = path.join(dir, "film.json");
   const data = JSON.parse(fs.readFileSync(filmFile, "utf8"));
   execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `sine=frequency=220:duration=${data.duration}`, "-ac", "2", path.join(dir, "song.wav")]);

@@ -69,6 +69,23 @@ M.captions(c, t);
 
 The text check does not see the mask: while a transition runs it measures the text of both scenes as if each were whole, so look at the move itself (`still --onion`) rather than trusting the report there. Text typed by `typeline` is judged as whole lines: typing grows one line, and erasing it is not a new line.
 
+## Effects: particles, bolts, glow, smoke, shockwaves
+
+Mechanisms for effect work (game assets with `render --alpha`, or impacts inside a film). They are pure functions of `t` and carry no look of their own: colours, sizes and timing are yours.
+
+| Helper | What it gives you |
+| --- | --- |
+| `M.particles(t, {seed, count, at, over, x, y, angle, spread, speed:[lo,hi], life:[lo,hi], gravity, drag, size:[lo,hi]})` | The particles alive at `t`: `{i, x, y, vx, vy, age, life, p, size, angle, rand}`. `over: 0` is a burst at `at`; `over > 0` emits through that window. Closed-form drag and gravity, so any frame is exact. Draw each one yourself (a dot, a streak along `-vx, -vy`, a star). |
+| `M.bolt(a, b, {seed, detail, jag, forks, forkLength})` | A jagged polyline from `a` to `b` (`{points, forks:[{from, points}]}`); `from` is where a fork leaves the main line (0–1). `detail` (default 4) is how many times segments split: 2–3 gives a few big cartoon bends, 6 a fine natural crackle; `jag` is how far they swing. |
+| `M.glowLine(c, points, {color, halo, core, width, alpha, from, to, taper})` | A polyline drawn as light: halo, band and hot core. `from`/`to` (0–1 along the line) grow or retract it; `taper` 0.3 thins it toward the end. |
+| `M.puff(c, x, y, r, {seed, lobes, spread, fill, alpha, blur, squash})` | A soft cloud of lobes (smoke, fireball, dust) composed on its own layer, so overlaps don't stack alpha into rings. `fill` is a colour or `(lobe) => colour/gradient`. |
+| `M.shockwave(c, x, y, k, {radius, from, width, color, glow, squash, fade})` | An expanding ring at progress `k` (0–1); `squash < 1` lays it on the ground. |
+| `M.rng(seed)` | A seeded generator: `const r = M.rng(7); r()` → 0–1. Same seed, same sequence every frame. |
+| `M.noise(x, y)`, `M.fbm(x, y, octaves)` | Smooth noise (−1…1) for wobble, turbulence and flicker. |
+| `M.lerp(a, b, p)`, `M.clamp(x)` | Mix two numbers; clamp to 0–1. |
+
+The canvas is a film format: `landscape`, `vertical`, `square`, or any `"WxH"` in `formats` (e.g. `["1400x1920"]` for an explosion wider than 1080). Check an effect with `still <dir> --alpha --allow-code --at 0.2,0.4,0.8` (each frame over a dark colour and a checkerboard; it warns when a frame reaches the canvas edge), then `render --alpha` (`--scale fit` for one sprite sheet, `--outputs sheet,webm` to skip the rest).
+
 ## Cheap iteration
 
 ```bash

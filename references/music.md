@@ -46,7 +46,7 @@ row in SOURCES.md. `music choose` refuses a track without that record.
 For authored music, `composition/score.js` decides the instruments, mode, where
 the music is sparse, where it peaks and which picture events it hits. A built-in
 mood is the same bed in every film of that mood: validation warns about it, and
-`--release` refuses it unless `music.why` records why a generic bed is right.
+`--release` warns (and with `--gate` refuses) unless `music.why` records why a generic bed is right.
 
 ```json
 "music": {"score": "composition/score.js", "volume": 0.6}
