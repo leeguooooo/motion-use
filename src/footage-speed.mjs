@@ -303,9 +303,11 @@ export function speedFootage(input, { out, still, motion, noise, freeze, minSegm
       const seconds = s.frames / fps;
       const args = ["-v", "error", "-y", "-ss", String(s.from), "-t", String(s.to - s.from), "-i", cut,
         ...(info.audio ? [] : ["-f", "lavfi", "-t", String(seconds), "-i", "anullsrc=r=48000:cl=stereo"]),
-        "-map", "0:v:0", "-map", info.audio ? "0:a:0" : "1:a:0",
-        "-vf", "setpts=(PTS-STARTPTS)/" + s.speed + ",fps=" + fps + ",format=yuv420p",
-        ...(info.audio ? ["-af", "asetpts=PTS-STARTPTS," + atempoChain(s.speed) + ",apad"] : []),
+        // One graph for picture and sound: as separate -vf and -af on the same input, ffmpeg 8.0
+        // deadlocks once the input ends and apad keeps producing silence.
+        "-filter_complex", "[0:v:0]setpts=(PTS-STARTPTS)/" + s.speed + ",fps=" + fps + ",format=yuv420p[v]" +
+          (info.audio ? ";[0:a:0]asetpts=PTS-STARTPTS," + atempoChain(s.speed) + ",apad,atrim=end=" + seconds + "[a]" : ""),
+        "-map", "[v]", "-map", info.audio ? "[a]" : "1:a:0",
         "-frames:v", String(s.frames), "-t", String(seconds),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", part];
       try {
