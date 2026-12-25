@@ -38,7 +38,7 @@ export async function latestRelease(timeoutMs = 2000) {
 
 /** Print one line to stderr when a newer release exists; at most one network check per day; silent on any failure. */
 export async function maybeNotify(current) {
-  if (process.env.CI || process.env.MOTION_USE_NO_UPDATE_CHECK || process.env.USE_NO_UPDATE_CHECK) return;
+  if (process.env.CI || process.env.MOTION_USE_NO_UPDATE_CHECK || process.env.USE_NO_UPDATE_CHECK || process.env.USE_NO_AUTOUPDATE) return;
   let cache = {};
   try {
     cache = JSON.parse(fs.readFileSync(CACHE, "utf8"));
