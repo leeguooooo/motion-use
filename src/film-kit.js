@@ -232,7 +232,9 @@ window.__filmKit = function (view, film) {
     return tip;
   }
   // A hand-drawn line. `boil` re-jitters it at 12 fps (animation "boiling"); 0 keeps it static.
+  const byHand = () => window.__motionUseByHand?.(); // tells the text check this is not a flat look
   function rough(c, pts, { amp = 2.5, seed = 1, step = 14, t = 0, boil = 0, color = "#151515", width = 3, close = false, progress = 1 } = {}) {
+    byHand();
     const frame = boil ? Math.floor(t * boil + 1e-6) : 0;
     const dense = resample(close ? [...pts, pts[0]] : pts, step).map(([x, y], i) => [
       x + amp * noise(i * 0.37 + seed * 7.1, frame * 3.3),
@@ -242,6 +244,7 @@ window.__filmKit = function (view, film) {
   }
   // A marker pen held at the tip; draw it after the strokes so the hand sits on top.
   function pen(c, x, y, { color = "#151515", size = 1, angle = -0.6 } = {}) {
+    byHand();
     c.save();
     c.translate(x, y);
     c.rotate(angle);
@@ -289,6 +292,7 @@ window.__filmKit = function (view, film) {
   }
   // Whiteboard writing: characters appear as a pen sweeps through them. Returns the pen tip.
   function write(c, text, x, y, progress, { size = 56, color = "#0a0503", weight = 700, mono = false } = {}) {
+    byHand();
     const family = mono ? '"Film Mono", "Film Sans"' : '"Film Sans"';
     c.font = `${weight} ${size}px ${family}`;
     c.textAlign = "left";
@@ -365,6 +369,7 @@ window.__filmKit = function (view, film) {
         img.data[o + 3] = 255;
       }
     g.putImageData(img, 0, 0);
+    layer.__motionUseGround = true; // a ground, not a picture: see the flat-look note in film-runtime.js
     cache.set(key, layer);
     return layer;
   }
@@ -910,6 +915,7 @@ window.__filmKit = function (view, film) {
           img.data[i + 3] = 255;
         }
         x.putImageData(img, 0, 0);
+        g.__motionUseGround = true;
         grainTiles.push(g);
       }
     c.save();

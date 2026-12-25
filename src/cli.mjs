@@ -1626,13 +1626,19 @@ function fallBack(o, why) {
 async function filmTextCheck(proj, brief, o) {
   // An engine's own text is pixels; only a composition overlay's strings can be measured.
   if (brief.engine && !brief.source) return ENGINE_TEXT;
+  const probe = async (native) => {
+    const r = await probeText(proj.dir, proj.total, { native, ranges:o._textRanges });
+    // an overlay is only text and blocks by design; the picture is the engine's
+    if (brief.engine) delete r.flat;
+    return r;
+  };
   const pick = pickRenderer(brief, o);
   if (pick.renderer === "native") {
-    const r = await probeText(proj.dir, proj.total, { native: pick, ranges:o._textRanges });
+    const r = await probe(pick);
     if (!r.skipped || !unsupportedContext(r.skipped)) return r;
     fallBack(o, r.skipped);
   }
-  return probeText(proj.dir, proj.total, { ranges:o._textRanges });
+  return probe(null);
 }
 
 /**

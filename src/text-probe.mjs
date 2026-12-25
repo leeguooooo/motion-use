@@ -447,7 +447,7 @@ export async function probeText(projDir, duration, { step = 0.1, minRun = 0.3, n
         const out = { samples: [] };
         for (let i = 0; i < ts.length; i += 100) {
           const r = await page.evaluate((x) => window.__motionUseTextProbe(x), ts.slice(i, i + 100));
-          Object.assign(out, r, { samples: [...out.samples, ...r.samples] });
+          Object.assign(out, r, { samples: [...out.samples, ...r.samples], pictured: Boolean(out.pictured || r.pictured) });
         }
         return out;
       };
@@ -473,6 +473,8 @@ export async function probeText(projDir, duration, { step = 0.1, minRun = 0.3, n
         ...contrastRuns(all, { step, minRun }),
         ...busyRuns(all, { step }),
       ].sort((a, b) => a.from - b.from),
+      // the whole film is coloured blocks and text (one shot of it may well be)
+      ...(!ranges && meta.pictured === false && all.some((s) => s.boxes.length) ? { flat: true } : {}),
       page_errors: errors.slice(0, 5),
       renderer: native ? "native" : "chrome",
     };
@@ -483,6 +485,9 @@ export async function probeText(projDir, duration, { step = 0.1, minRun = 0.3, n
     server?.close();
   }
 }
+
+export const FLAT_LOOK =
+  "the picture is only coloured blocks and text: no image, footage or hand-drawn line in the whole film. Unless that is the look the user agreed to, settle it with 3–4 stills before going on (references/directing.md, Pictures as the ground)";
 
 /** Terminal lines for the runs a reviewer must look at. */
 export function describeText(check) {
@@ -500,7 +505,7 @@ export function describeText(check) {
           ? `low contrast ${r.contrast}:1 ${r.from}–${r.to}s, ${r.color} on ${r.backdrop} (WCAG ${r.need}:1 for ${r.large ? "large" : "normal"} text; large = 24 px+, or 18.66 px+ bold): ${q(r.text)}`
           : `text ${r.kind === "frame" ? "runs off the frame" : "leaves the portrait safe area"} (${r.sides.join("/")}, ${r.overflow_px}px) ${r.from}–${r.to}s: ${q(r.text)}`;
   // Reading and contrast notes can be many on a busy film; the report keeps every one.
-  const out = [],
+  const out = check.flat ? [FLAT_LOOK] : [],
     count = {};
   for (const r of check.runs) {
     count[r.kind] = (count[r.kind] ?? 0) + 1;

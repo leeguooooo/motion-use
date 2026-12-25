@@ -540,6 +540,52 @@
     }
     return { width: canvas.width, height: canvas.height, safe: view.safe, vertical: view.vertical, fps: film.fps || 30, samples: out };
   };
+  // Flat look (issue #141): a first cut made only of coloured blocks and text was thrown away on
+  // sight, and nothing in the report had said so. While the text check draws, note whether anything
+  // else is drawn on any canvas: a picture, footage or 3D, a freehand line (12 or more points, or
+  // curves beyond a rounded box) or one of the kit's hand-drawn helpers. Circles count as blocks.
+  const painted = new WeakSet(); // canvases drawn while watching: what went into them was seen
+  const measureText = window.__motionUseTextProbe;
+  window.__motionUseTextProbe = async (times) => {
+    await window.__hf.buildReady["motion-use-film"];
+    const P = CanvasRenderingContext2D.prototype,
+      kept = {};
+    let pictured = false,
+      points = 0,
+      curves = 0;
+    const watch = (name, see) => {
+      const own = (kept[name] = P[name]);
+      P[name] = function (...a) {
+        if (!pictured) see(this, ...a);
+        return own.apply(this, a);
+      };
+    };
+    const source = (ctx, img) => {
+      const unseen = img?.getContext && img !== ctx.canvas && !painted.has(img) && !img.__motionUseGround;
+      // not a canvas: a picture or a footage frame; a canvas filled earlier, or a WebGL one, may hold anything
+      if (!img?.getContext || unseen || !img.getContext("2d")) pictured = true;
+      painted.add(ctx.canvas);
+    };
+    const ink = (ctx, shape) => {
+      if (points >= 12 || (curves && curves !== 4) || typeof shape === "object") pictured = true;
+      painted.add(ctx.canvas);
+    };
+    watch("drawImage", source);
+    watch("createPattern", source);
+    watch("beginPath", () => (points = curves = 0));
+    watch("lineTo", () => points++);
+    for (const name of ["quadraticCurveTo", "bezierCurveTo"]) watch(name, () => (points++, curves++));
+    watch("fill", ink);
+    watch("stroke", ink);
+    for (const name of ["clearRect", "fillRect", "strokeRect", "fillText", "strokeText"]) watch(name, (ctx) => painted.add(ctx.canvas));
+    window.__motionUseByHand = () => (pictured = true);
+    try {
+      return { ...(await measureText(times)), pictured };
+    } finally {
+      Object.assign(P, kept);
+      delete window.__motionUseByHand;
+    }
+  };
   window.__hf = window.__hf || {};
   window.__hf.buildReady = window.__hf.buildReady || {};
   window.__hf.buildReady["motion-use-film"] = (async () => {

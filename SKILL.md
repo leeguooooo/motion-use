@@ -27,6 +27,8 @@ motion-use render <dir> --allow-code --alpha --scale fit   # effect asset in <di
 
 `composition/draw.js` defines `window.drawFrame = (c, t, film, view, M) => { … }`: draw the whole frame from `t` alone (no state carried between frames). `view` is `{width, height, vertical, safe}`; `M` is the kit.
 
+**Settle the look first** (any film people will watch; skip for effect assets). After `init`, draw 3–4 frames that carry the film (opening, body, key moment, ending) as finished pictures with no motion, run `still <dir> --allow-code --at …` with one time in each, and show the user its `sheet.png`. Animate once they agree. Do not start from cards and text on a dark ground: pick the ground, material and lettering from the subject, and use generated or real pictures for what code draws badly ([directing.md → Pictures as the ground](references/directing.md#pictures-as-the-ground)).
+
 Look at what you made: open the PNGs from `still`, or the contact sheet; watch a draft for timing. `--allow-code` runs the project's code; use it for projects you wrote or trust.
 
 ## Pick what you need
@@ -39,7 +41,7 @@ Look at what you made: open the PNGs from `still`, or the contact sheet; watch a
 | Narration (TTS), subtitles, word timing, retiming shots to speech | [voice-casting.md](references/voice-casting.md), [film.md → Narration](references/film.md#narration) |
 | Music: authored score or licensed track, ducking, beats | [music.md](references/music.md) |
 | Writing narration that doesn't sound generated | [narration-writing.md](references/narration-writing.md) |
-| Directing: shot design, camera moves, failure modes | [directing.md](references/directing.md) |
+| Directing: the look, generated pictures, shot design, camera moves, failure modes | [directing.md](references/directing.md) |
 | Scripts, reviews, release masters, platform delivery, courses: the full long-form workflow | [workflow.md](references/workflow.md), [production.md](references/production.md) |
 | Footage, photos, music sources and licences | [asset-sourcing.md](references/asset-sourcing.md) |
 | Reference videos, songs, web pages: `breakdown`, `beats`, `capture`, `reference` | [film.md](references/film.md), `motion-use --help` |

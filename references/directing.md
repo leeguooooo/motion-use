@@ -13,6 +13,25 @@ Write `look` before the first shot. One style and one palette hold to the last f
 - `palette`: one of `paper`, `poster`, `ink`, `navy`, `bauhaus`, `snow`, `wood`, `chalk`, `whiteboard`, or 3–6 hex colors (`bg`, `ink`, `accent`, optional `accent2`, `sub`, `surface`). Pick light or dark once. Validation rejects a blue-purple color (hue 225–300°, saturation ≥ 0.30) unless `allowBluePurple` records why the subject needs it.
 - `character`: `none`, `hands only`, real footage, or generated frames (a path). Code-drawn mascots, chibis, robots and coins with faces read as generic; use hands, silhouettes, objects or real material.
 
+Before animating, show 3–4 finished stills on one sheet (`still --at` with a time from the opening, the body, the key moment and the ending) and get a yes. A look rejected on a sheet costs minutes; rejected in a full render, it costs the film.
+
+### Pictures as the ground
+
+Let an image tool paint what code draws badly (places, paper, hands, weather) and let motion-use move it: camera, light, handwriting, marks. Declare the files under `assets`.
+
+- **Prompt**: say where the empty area for text is ("the upper third is plain paper"), "no text, no letters", and "one continuous scene, no panels". Use the same style sentence for every picture of the film.
+- **2:3 picture, 9:16 frame**: do not crop or stretch the whole. Fit the width, keep the top and bottom as painted, and stretch only a band of plain texture between them:
+
+```js
+// a, b: top and bottom of the plain band, in source pixels
+const s = W / img.width, top = a * s, foot = (img.height - b) * s;
+c.drawImage(img, 0, 0, img.width, a, 0, 0, W, top);
+c.drawImage(img, 0, a, img.width, b - a, 0, top, W, H - top - foot);
+c.drawImage(img, 0, b, img.width, img.height - b, 0, H - foot, W, foot);
+```
+
+- **Before publishing**: check whether the image tool added a default style or reference picture of its own, and look for characters or marks that belong to someone else. Record the tool and prompt with the sources.
+
 Each shot names **an object you could point at** and **what that object itself does**. Validation warns on presentation verbs (`appear`, `show`, `fade in`, `出现`, `展示`, `逐条`). Add `camera` (`hold`, `push`, `pull`, `pan`, `slam`, `whip`, `follow`, `cut`, `drift`) and `text` (the words planned on screen, ≤ 8 units: one CJK character or one Latin word each). Visible strings still live in `copy`.
 
 ```json
