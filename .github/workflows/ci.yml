@@ -15,6 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON((vars.USE_HOSTED_RUNNERS == 'true' || github.repository_owner != 'leeguooooo') && '["ubuntu-latest","macos-latest"]' || '["build"]') }}
+    # A hang must end as a failure; a normal run takes well under half of this.
+    timeout-minutes: 60
     runs-on: ${{ matrix.os == 'build' && fromJSON('["self-hosted","build"]') || matrix.os }}
     env:
       MOTION_USE_NO_UPDATE_CHECK: "1"
@@ -30,7 +32,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: sh scripts/test-release-assets.sh
-      - run: node --test --test-concurrency=1 test/*.test.mjs
+      - run: node --import ./scripts/test-timeout.mjs --test --test-concurrency=1 test/*.test.mjs
       - run: node scripts/licenses.mjs > /dev/null
       - run: node bin/motion-use.mjs doctor --install-browser
       - name: offline frame review interaction
