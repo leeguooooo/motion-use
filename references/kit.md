@@ -67,7 +67,7 @@ M.post(c, t, { bloom: 0.8, halation: 0.5, ca: 0.003 });    // this chapter's gra
 M.captions(c, t);
 ```
 
-The text check does not see the mask: while a transition runs it measures the text of both scenes as if each were whole, so look at the move itself (`still --onion`) rather than trusting the report there. Text typed by `typeline` is judged as whole lines: typing grows one line, and erasing it is not a new line.
+The text check follows a straight wipe (0°, 90°, 180°, 270°) but no other mask: while an iris, a slanted wipe or your own shape runs it measures the text of both scenes as if each were whole, so look at the move itself (`still --onion`) rather than trusting the report there. Text typed by `typeline` is judged as whole lines: typing grows one line, and erasing it is not a new line.
 
 ## Effects: particles, bolts, glow, smoke, shockwaves
 
