@@ -49,7 +49,18 @@ sha256() {
 }
 
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+stage="" kept="" dest=""
+# On any failure: put the replaced version back, then remove only what this run made.
+finish() {
+  if [ -n "$kept" ] && [ -d "$kept" ]; then
+    if [ -e "$dest" ]; then rm -rf "$kept"; else mv "$kept" "$dest"; fi
+  fi
+  rm -rf "$tmp"
+  if [ -n "$stage" ]; then rm -rf "$stage"; fi
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
 
 if [ -n "${MOTION_USE_ARCHIVE:-}" ]; then
   archive="$MOTION_USE_ARCHIVE"
@@ -94,14 +105,15 @@ if [ -e "$HOME_DIR/current" ] || [ -L "$HOME_DIR/current" ]; then
   # Only take over a `current` link that this installer made: it points at an owned versions/<x>.
   cur=$(readlink "$HOME_DIR/current" 2>/dev/null || true)
   case "$cur" in versions/*) ;; *) die "$HOME_DIR/current was not made by this installer; move it away first" ;; esac
-  owned "$HOME_DIR/$cur" || die "$HOME_DIR/current points at $cur, which this installer did not create"
+  # A link whose version folder is gone is what a reinstall repairs (issue #143).
+  [ ! -e "$HOME_DIR/$cur" ] || owned "$HOME_DIR/$cur" || die "$HOME_DIR/current points at $cur, which this installer did not create"
 fi
 # A fresh, uniquely named staging folder; on failure only that folder is removed.
 stage=$(mktemp -d "$HOME_DIR/versions/.stage.XXXXXX")
 rmdir "$stage"
 mv "$src" "$stage"
 say "installing dependencies (npm ci)"
-(cd "$stage" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error) || { rm -rf "$stage"; die "npm ci failed"; }
+(cd "$stage" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error) || die "npm ci failed"
 
 # The native renderer (motion-render) of the same release, for this platform, into native/bin of
 # this version, where motion-use looks first. Optional: without it films render in Chrome.
@@ -151,14 +163,33 @@ fi
 
 node -e 'const [f, version, home, bin_dir] = process.argv.slice(1); require("fs").writeFileSync(f, JSON.stringify({ version, home, bin_dir }) + "\n")' \
   "$stage/$RECEIPT" "$version" "$HOME_DIR" "$BIN_DIR"
-rm -rf "$dest"
+# Reinstalling a version: the old folder steps aside; `finish` removes it once the new one is in
+# place, or puts it back.
+if [ -e "$dest" ]; then
+  kept="$HOME_DIR/versions/.old.$$"
+  mv "$dest" "$kept"
+fi
 mv "$stage" "$dest"
 ln -sfn "versions/$version" "$HOME_DIR/current"
 
 # The launcher. Paths are single-quoted for sh, so spaces, $ and quotes in them are safe.
-quoted=$(printf '%s' "$HOME_DIR/current/bin/motion-use.mjs" | sed "s/'/'\\\\''/g")
+quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+# The reinstall command it prints when the files are gone: into the same folders as this install.
+into=""
+[ "$HOME_DIR" = "$HOME/.local/share/motion-use" ] || into="MOTION_USE_HOME=$(quote "$HOME_DIR") "
+[ "$BIN_DIR" = "$HOME/.local/bin" ] || into="${into}MOTION_USE_BIN_DIR=$(quote "$BIN_DIR") "
+again="curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh | ${into}sh"
 mkdir -p "$BIN_DIR"
-printf '#!/bin/sh\n# motion-use launcher (written by install.sh)\nexec node '"'"'%s'"'"' "$@"\n' "$quoted" > "$launcher"
+cat > "$launcher" <<LAUNCHER
+#!/bin/sh
+# motion-use launcher (written by install.sh)
+app=$(quote "$HOME_DIR/current/bin/motion-use.mjs")
+if [ ! -f "\$app" ]; then
+  printf 'motion-use: the installed files are missing (%s). Reinstall with:\n  %s\n' "\$app" $(quote "$again") >&2
+  exit 1
+fi
+exec node "\$app" "\$@"
+LAUNCHER
 chmod +x "$launcher"
 
 # Keep the current and the previous version; remove older ones this installer made.
