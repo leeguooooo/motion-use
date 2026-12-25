@@ -357,6 +357,8 @@ This is an explicit synchronization workflow, not a --remote renderer. Quoted pa
 
 ## Reading and motion diagnostics
 
+Text under a later opaque rectangle or picture counts as out of sight: a new screen may slide or wipe over the old one without overlap or reading notes. A mask that is not a rectangle (iris, a custom transition shape) is not followed, so check those frames by eye.
+
 Chinese narration comparisons use tone-bearing readings when the cached transcript has them. Same-sound spelling differences and equivalent Chinese/Arabic numerals do not lower similarity; different tones, near consonants and ambiguous polyphones remain review signals. ASR cannot prove a name's intended pronunciation. Old caches remain compatible with the earlier toneless comparison; explicitly run `motion-use voiceover check <film> --force` to refresh them. This flag applies to that check; render --force retains its output-overwrite meaning.
 
 The text probe decodes native output as a UTF-8 stream and deduplicates the same string's coincident stroke/fill passes for reading-time analysis. A label carried fully outside the frame is distinguished from text disappearing in place. Contrast still uses a coincident stroke as backing when available; these checks do not assess every decorative/offscreen-canvas treatment.
