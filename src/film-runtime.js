@@ -298,8 +298,12 @@
     const fontPx = (ctx, T) => (parseFloat(/([\d.]+)px/.exec(ctx.font)?.[1]) || 0) * Math.sqrt(Math.abs(T.a * T.d - T.b * T.c));
     let boxes = [],
       plates = [],
+      covers = [],
       order = 0,
-      path = null;
+      path = null,
+      corners = [], // device points of the current path; null once it has a curve
+      clip = null, // the clip as a device rectangle; null when its shape is not a rectangle
+      clips = [];
     // Effective opacity of a draw: globalAlpha times the alpha of a colour style (gradients and
     // patterns count as opaque). The canvas normalises colours to #rrggbb or rgba(…).
     const styleAlpha = (style) => {
@@ -357,7 +361,8 @@
                 }
               }
             }
-            boxes.push({ text: s, ...box, alpha, order: order++, repaintOf,
+            const cut = clip && (clip.x0 > box.x0 || clip.y0 > box.y0 || clip.x1 < box.x1 || clip.y1 < box.y1);
+            boxes.push({ text: s, ...box, alpha, order: order++, repaintOf, ...(cut ? { clip } : {}),
               font: this.font, baseline: this.textBaseline,
               ...((maxWidth === undefined && ["left", "start"].includes(this.textAlign) && this.direction !== "rtl") ? { draw: { x, y, matrix: [T.a,T.b,T.c,T.d,T.e,T.f] } } : {}), ...(seen ?? {}), ...(busy ? { busy } : {}) });
           }
@@ -370,11 +375,15 @@
     // picture), so record the bounds of filled rectangles and paths as occluders.
     const P = CanvasRenderingContext2D.prototype;
     const extend = (pts) => {
-      const b = toBox(pc.getTransform(), pts);
+      const T = pc.getTransform(),
+        b = toBox(T, pts);
+      if (corners?.length > 8) corners = null;
+      corners?.push(...pts.map(([x, y]) => [T.a * x + T.c * y + T.e, T.b * x + T.d * y + T.f]));
       path = path ? { x0: Math.min(path.x0, b.x0), y0: Math.min(path.y0, b.y0), x1: Math.max(path.x1, b.x1), y1: Math.max(path.y1, b.y1) } : b;
     };
     pc.beginPath = function () {
       path = null;
+      corners = [];
       return P.beginPath.apply(this, arguments);
     };
     for (const name of ["moveTo", "lineTo"])
@@ -387,35 +396,147 @@
         extend([[x, y], [x + w, y], [x, y + h], [x + w, y + h]]);
         return P[name].apply(this, arguments);
       };
+    for (const name of ["bezierCurveTo", "quadraticCurveTo", "arcTo", "ellipse"])
+      pc[name] = function () {
+        corners = null;
+        return P[name].apply(this, arguments);
+      };
     pc.arc = function (x, y, r) {
       extend([[x - r, y - r], [x + r, y + r]]);
+      corners = null;
       return P.arc.apply(this, arguments);
     };
     const plate = (b, ctx) => {
       const a = ctx.globalAlpha * styleAlpha(ctx.fillStyle);
       if (b && a >= 0.85) plates.push({ ...b, order: order++ });
     };
-    pc.fill = function () {
+    // What a later draw hides for certain (issue #142: a screen sliding over the last one left its
+    // words "colliding" with the new ones). Stricter than a plate: a rectangle inside a rectangular
+    // clip, painted normally, and for pictures and gradients only the part that is opaque.
+    const meet = (a, b) => ({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
+    const empty = (b) => b.x1 <= b.x0 || b.y1 <= b.y0;
+    const pathRect = () => {
+      if (!path || !corners || corners.length < 4 || corners.length > 5) return null;
+      const at = (v, e) => Math.abs(v - e) < 0.01;
+      const hit = new Set(corners.map(([x, y]) => ((at(x, path.x0) || at(x, path.x1)) && (at(y, path.y0) || at(y, path.y1)) ? `${at(x, path.x0)} ${at(y, path.y0)}` : "off")));
+      return hit.size === 4 && !hit.has("off") ? path : null;
+    };
+    const alphaGrid = document.createElement("canvas");
+    alphaGrid.width = alphaGrid.height = 16;
+    const ag = alphaGrid.getContext("2d", { willReadFrequently: true });
+    // Paint the same draw into 16×16 cells and give up the edges until every cell left is opaque.
+    const opaquePart = (T, b, paint) => {
+      const kx = 16 / (b.x1 - b.x0),
+        ky = 16 / (b.y1 - b.y0);
+      ag.setTransform(1, 0, 0, 1, 0, 0);
+      ag.clearRect(0, 0, 16, 16);
+      ag.setTransform(T.a * kx, 0, 0, T.d * ky, (T.e - b.x0) * kx, (T.f - b.y0) * ky);
+      paint(ag);
+      const d = ag.getImageData(0, 0, 16, 16).data,
+        see = (x, y) => d[(y * 16 + x) * 4 + 3] < 217;
+      let [l, t, r, m] = [0, 0, 16, 16];
+      while (l < r && t < m) {
+        const side = { l: 0, r: 0, t: 0, m: 0 };
+        let any = 0;
+        for (let y = t; y < m; y++)
+          for (let x = l; x < r; x++)
+            if (see(x, y)) {
+              any++;
+              if (x === l) side.l += 1 / (m - t);
+              if (x === r - 1) side.r += 1 / (m - t);
+              if (y === t) side.t += 1 / (r - l);
+              if (y === m - 1) side.m += 1 / (r - l);
+            }
+        if (!any) return { x0: b.x0 + l / kx, y0: b.y0 + t / ky, x1: b.x0 + r / kx, y1: b.y0 + m / ky };
+        const worst = Object.keys(side).sort((p, q) => side[q] - side[p])[0];
+        // a hole in the middle: no edge to give up
+        if (!side[worst]) return null;
+        worst === "l" ? l++ : worst === "r" ? r-- : worst === "t" ? t++ : m--;
+      }
+      return null;
+    };
+    const cover = (ctx, b, paint = null) => {
+      try {
+        if (!b || !clip || !boxes.length || ctx.globalAlpha < 0.85 || ctx.globalCompositeOperation !== "source-over" || (ctx.filter && ctx.filter !== "none")) return;
+        const T = ctx.getTransform(),
+          frame = { x0: 0, y0: 0, x1: probe.width, y1: probe.height };
+        if (Math.abs(T.b) > 1e-6 || Math.abs(T.c) > 1e-6 || empty(b) || empty(meet(b, frame))) return;
+        // A cover of a quarter of the frame or more is a new screen: words before and after it are
+        // never one line. A smaller one matters only over text already drawn.
+        const screen = (b.x1 - b.x0) * (b.y1 - b.y0) >= 0.25 * probe.width * probe.height;
+        if (!screen && !boxes.some((o) => !empty(meet(o, b)))) return;
+        const solid = paint ? opaquePart(T, b, paint) : b,
+          seen = solid && meet(meet(solid, clip), frame);
+        if (seen && !empty(seen)) covers.push({ ...seen, order: order++, screen });
+      } catch {}
+    };
+    // A gradient is painted to see where it is opaque; a pattern may be a copy of the frame itself.
+    const styled = (ctx, b, paint) => {
+      const s = ctx.fillStyle;
+      if (typeof s === "string") return styleAlpha(s) >= 0.85 && cover(ctx, b);
+      if (paint && s instanceof CanvasGradient) cover(ctx, b, (g) => ((g.fillStyle = s), paint(g)));
+    };
+    pc.fill = function (rule) {
       plate(path, this);
+      if (typeof rule !== "object") styled(this, pathRect());
       return P.fill.apply(this, arguments);
     };
     pc.fillRect = function (x, y, w, h) {
-      plate(toBox(this.getTransform(), [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]), this);
+      const b = toBox(this.getTransform(), [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]);
+      plate(b, this);
+      styled(this, b, (g) => P.fillRect.call(g, x, y, w, h));
       return P.fillRect.apply(this, arguments);
+    };
+    pc.save = function () {
+      clips.push(clip);
+      return P.save.apply(this, arguments);
+    };
+    pc.restore = function () {
+      if (clips.length) clip = clips.pop();
+      return P.restore.apply(this, arguments);
+    };
+    pc.clip = function (rule) {
+      const r = typeof rule === "object" ? null : pathRect();
+      clip = clip && r ? meet(clip, r) : null;
+      return P.clip.apply(this, arguments);
+    };
+    // Canvases holding a copy of the frame (bloom, a grade, a mirror) still show its words, so
+    // drawing one back covers nothing. Copies are followed from canvas to canvas.
+    const copies = new Set();
+    const drawImage = P.drawImage;
+    pc.drawImage = function (img, ...a) {
+      const flat = !img?.getContext || img.getContext("2d"); // a WebGL canvas may be see-through or a copy
+      if (img !== probe && !copies.has(img) && flat) {
+        const [x, y, w, h] = a.length === 8 ? a.slice(4) : a.length === 4 ? a : [a[0], a[1], img.naturalWidth || img.videoWidth || img.width, img.naturalHeight || img.videoHeight || img.height];
+        cover(this, toBox(this.getTransform(), [[x, y], [x + w, y + h]]), (g) => drawImage.call(g, img, ...a));
+      }
+      return drawImage.apply(this, arguments);
     };
     const out = [];
     for (const t of times) {
       await loadFrames(missingFrames(t - (film.offset || 0)));
       boxes = [];
       plates = [];
+      covers = [];
+      clips = [];
+      clip = { x0: 0, y0: 0, x1: probe.width, y1: probe.height };
+      copies.clear();
       order = 0;
       pc.resetTransform();
       pc.clearRect(0, 0, probe.width, probe.height);
       pc.save();
       setFrame(t);
-      window.drawFrame(pc, t, film, view, motion);
+      P.drawImage = function (img) {
+        if (this !== pc && (img === probe || copies.has(img))) copies.add(this.canvas);
+        return drawImage.apply(this, arguments);
+      };
+      try {
+        window.drawFrame(pc, t, film, view, motion);
+      } finally {
+        P.drawImage = drawImage;
+      }
       pc.restore();
-      out.push({ t, boxes, plates });
+      out.push({ t, boxes, plates, covers });
     }
     return { width: canvas.width, height: canvas.height, safe: view.safe, vertical: view.vertical, fps: film.fps || 30, samples: out };
   };

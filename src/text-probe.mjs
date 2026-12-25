@@ -73,7 +73,7 @@ export function overflowRuns(samples, { width, height, safe = null, vertical = f
   for (const s of samples) {
     const seen = new Set();
     for (const b of s.boxes)
-      for (const o of offenders(b)) {
+      for (const o of hidden(b) ? [] : offenders(b)) {
         const key = `${o.kind}\u0000${b.text}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -96,6 +96,52 @@ export function overflowRuns(samples, { width, height, safe = null, vertical = f
 
 const area = (b) => Math.max(0, b.x1 - b.x0) * Math.max(0, b.y1 - b.y0);
 const meet = (a, b) => ({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
+// What is left of rectangle `r` outside `c`: up to four rectangles.
+const subtract = (r, c) => {
+  const m = meet(r, c);
+  if (m.x1 <= m.x0 || m.y1 <= m.y0) return [r];
+  return [
+    { ...r, y1: m.y0 },
+    { ...r, y0: m.y1 },
+    { x0: r.x0, x1: m.x0, y0: m.y0, y1: m.y1 },
+    { x0: m.x1, x1: r.x1, y0: m.y0, y1: m.y1 },
+  ].filter((x) => area(x) > 0);
+};
+
+/**
+ * Take away what later draws cover. The probe lists `covers` (opaque rectangles and pictures, with
+ * their draw order) per sample; a string under one gets `rects` (the parts still in sight), `shown`
+ * (their share of the string's box inside its clip), `onScreen` (that share counting only covers big
+ * enough to be a new screen: a hand or a card passing by does not restart the reading clock) and `cutAt` (the first cover over it). A string
+ * less than half in sight is hidden: only its visible parts can still collide with other text.
+ */
+export function applyCovers(samples) {
+  for (const s of samples) {
+    if (!s.covers?.length && !s.boxes.some((b) => b.clip)) continue;
+    const byOrder = new Map();
+    for (const b of s.boxes) {
+      byOrder.set(b.order, b);
+      const from = b.clip ? meet(b, b.clip) : { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 },
+        total = area(from);
+      let rects = total > 0 ? [from] : [];
+      for (const c of s.covers ?? []) {
+        if (c.order < b.order || !rects.length) continue;
+        const left = rects.flatMap((r) => subtract(r, c));
+        if (left.length !== rects.length || left.some((r, i) => r !== rects[i])) b.cutAt ??= c.order;
+        rects = left;
+      }
+      if (!b.clip && b.cutAt === undefined) continue;
+      const share = (list) => (total > 0 ? list.reduce((n, r) => n + area(r), 0) / total : 0);
+      b.rects = rects;
+      b.shown = share(rects);
+      b.onScreen = share((s.covers ?? []).filter((c) => c.screen && c.order > b.order).reduce((left, c) => left.flatMap((r) => subtract(r, c)), total > 0 ? [from] : []));
+    }
+    // The same words drawn again on the new screen are new, not a colour pass over the hidden ones.
+    for (const b of s.boxes) if (b.repaintOf?.length) b.repaintOf = b.repaintOf.filter((o) => !hidden(byOrder.get(o) ?? {}));
+  }
+  return samples;
+}
+const hidden = (b) => (b.shown ?? 1) < 0.5;
 const covers = (p, b) => p.x0 <= b.x0 + 1 && p.y0 <= b.y0 + 1 && p.x1 >= b.x1 - 1 && p.y1 >= b.y1 - 1;
 
 /**
@@ -125,7 +171,7 @@ export function collisionRuns(samples, { alpha = 0.25, ratio = 0.2, minDur = 0.0
         if (a.text === b.text) continue;
         if (b.repaintOf?.includes(a.order)) continue;
         const m = meet(a, b),
-          shared = area(m);
+          shared = a.rects || b.rects ? (a.rects ?? [a]).reduce((n, p) => n + (b.rects ?? [b]).reduce((k, q) => k + area(meet(p, q)), 0), 0) : area(m);
         if (m.x1 <= m.x0 || m.y1 <= m.y0) continue;
         const k = shared / Math.min(area(a), area(b));
         if (k < ratio) continue;
@@ -151,7 +197,7 @@ export function collisionRuns(samples, { alpha = 0.25, ratio = 0.2, minDur = 0.0
 
 /** Times to re-sample at frame resolution: every interval where the set of visible strings changed. */
 export function transitionTimes(samples, fps, { alpha = 0.25, cap = 4000, maxGap = Infinity } = {}) {
-  const names = (s) => new Set(s.boxes.filter((b) => (b.alpha ?? 1) >= alpha).map((b) => b.text));
+  const names = (s) => new Set(s.boxes.filter((b) => (b.alpha ?? 1) >= alpha && !hidden(b)).map((b) => b.text));
   const out = [];
   for (let i = 0; i + 1 < samples.length && out.length < cap; i++) {
     const a = names(samples[i]),
@@ -185,14 +231,21 @@ export function distinctBoxes(boxes) {
 }
 
 // One line of words drawn piece by piece (M.words draws each word on its own): boxes on the same
-// row, close together, read as one line, left to right. Returns { text, parts }.
-function lines(boxes) {
+// row, close together, read as one line, left to right. Returns { text, parts, shown }. Words on
+// two screens, one sliding over the other, never make one line, however close they get.
+function lines(boxes, screens = []) {
   const rows = [];
-  for (const b of distinctBoxes(boxes).sort((a, b) => a.x0 - b.x0)) {
+  const apart = (a, b) => {
+    const [lo, hi] = a.order <= b.order ? [a, b] : [b, a];
+    return lo.cutAt < hi.order || screens.some((c) => c.order > lo.order && c.order < hi.order);
+  };
+  // of the same words in the same place, keep the ones in sight
+  for (const b of distinctBoxes([...boxes].sort((a, b) => hidden(a) - hidden(b))).sort((a, b) => a.x0 - b.x0)) {
     const h = b.y1 - b.y0;
     const row = rows.find((r) => {
-      const last = r.at(-1),
-        lh = Math.min(h, last.y1 - last.y0),
+      const last = r.at(-1);
+      if (apart(last, b)) return false;
+      const lh = Math.min(h, last.y1 - last.y0),
         overlap = Math.min(b.y1, last.y1) - Math.max(b.y0, last.y0);
       return overlap >= 0.5 * lh && b.x0 - last.x1 <= 1.2 * lh;
     });
@@ -206,6 +259,7 @@ function lines(boxes) {
       return i && gap > 0.15 * (b.y1 - b.y0) && !cjk(s.at(-1)) && !cjk(b.text[0]) ? `${s} ${b.text}` : s + b.text;
     }, ""),
     parts: r.map((b) => b.text),
+    shown: r.reduce((n, b) => n + area(b) * (b.onScreen ?? 1), 0) / r.reduce((n, b) => n + area(b), 0),
   }));
 }
 
@@ -216,6 +270,7 @@ function lines(boxes) {
  * sample a prefix of the line just gone) is not judged again, the full line was. Strings with no letters are not checked. A line
  * that went because the camera carried it out of the frame (a map label during a push) is not
  * judged: the film moved on, the text did not vanish; a line that disappears in place still is.
+ * A line a new screen slides over keeps its own clock and ends when half of it is covered.
  * samples: [{ t, boxes }] sorted by t.
  */
 export function readingRuns(samples, { width = Infinity, height = Infinity, alpha = 0.25, gap = 0.15 } = {}) {
@@ -237,7 +292,7 @@ export function readingRuns(samples, { width = Infinity, height = Infinity, alph
     const s = samples[i];
     const vis = s.boxes.filter((b) => (b.alpha ?? 1) >= alpha && b.x1 > 0 && b.x0 < width && b.y1 > 0 && b.y0 < height && area(b) > 0);
     const now = new Map();
-    for (const line of lines(vis)) if (/\p{L}/u.test(line.text)) now.set(line.text.replace(/\d/g, "0").replace(/\s+/g, ""), line);
+    for (const line of lines(vis, s.covers?.filter((c) => c.screen))) if (line.shown >= 0.5 && /\p{L}/u.test(line.text)) now.set(line.text.replace(/\d/g, "0").replace(/\s+/g, ""), line);
     // Gone for longer than `gap`: the line ended at the first sample it was missing from.
     for (const [key, r] of [...open]) if (!now.has(key) && s.t - r.last > gap) close(key, r.next ?? s.t);
     for (const [key, { text, parts }] of now) {
@@ -282,7 +337,7 @@ export function contrastRuns(samples, { step = 0.1, minRun = 0.3, alpha = 0.9 } 
   for (const s of samples) {
     const seen = new Set();
     for (const b of s.boxes) {
-      if (b.contrast === undefined || (b.alpha ?? 1) < alpha) continue;
+      if (b.contrast === undefined || hidden(b) || (b.alpha ?? 1) < alpha) continue;
       const need = b.large ? 3 : 4.5;
       if (b.contrast >= need || seen.has(b.text)) continue;
       seen.add(b.text);
@@ -320,7 +375,7 @@ export function busyRuns(samples, { step = 0.1, minRun = 0.2, alpha = 0.9, edges
   for (const s of samples) {
     const seen = new Set();
     for (const b of s.boxes) {
-      if (!b.busy || (b.alpha ?? 1) < alpha || b.busy.edges < edges || seen.has(b.text)) continue;
+      if (!b.busy || hidden(b) || (b.alpha ?? 1) < alpha || b.busy.edges < edges || seen.has(b.text)) continue;
       seen.add(b.text);
       const r = open.get(b.text);
       if (r && s.t - r.to <= step * 1.5) {
@@ -399,12 +454,12 @@ export async function probeText(projDir, duration, { step = 0.1, minRun = 0.3, n
     }
     if (!times.length) return { runs: [], samples: 0 };
     const meta = await draw(times);
-    const all = meta.samples;
+    const all = applyCovers(meta.samples);
     const runs = overflowRuns(all, { width: meta.width, height: meta.height, safe: meta.safe, vertical: meta.vertical, step, minRun });
     // Cross-fades are shorter than the sampling step: re-draw every frame where text changes.
     const fine = transitionTimes(all, meta.fps || 30, {maxGap:step*1.5});
     const dense = [...all];
-    if (fine.length) dense.push(...(await draw(fine)).samples);
+    if (fine.length) dense.push(...applyCovers((await draw(fine)).samples));
     dense.sort((a, b) => a.t - b.t);
     return {
       scope: ranges ? windows : "film",
