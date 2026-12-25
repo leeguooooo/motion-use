@@ -82,6 +82,10 @@ jobs:
           # runners (USE_HOSTED_RUNNERS=true), darwin-arm64 alone on the self-hosted build Mac.
           test "${#assets[@]}" -eq "$([ "${{ (vars.USE_HOSTED_RUNNERS == 'true' || github.repository_owner != 'leeguooooo') }}" = true ] && echo 10 || echo 4)"
           (cd dist && if command -v sha256sum >/dev/null; then sha256sum -c ./*.sha256; else shasum -a 256 -c ./*.sha256; fi)
+          # Same files without the version in the name, plus SHA256SUMS. install.sh uses the versioned names.
+          rm -rf release && mkdir release && cp dist/motion-use-v*.tar.gz dist/motion-render-v*.tar.gz release/
+          sh scripts/release-assets.sh release
+          assets=(release/*)
           if gh release view "$RELEASE_TAG" --json isDraft > "$RUNNER_TEMP/release.json"; then
             if test "$(node -p "require(process.env.RUNNER_TEMP + '/release.json').isDraft")" = false; then
               echo "Release $RELEASE_TAG is already public; leaving its immutable assets unchanged"
