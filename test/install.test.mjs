@@ -27,7 +27,7 @@ function sandbox(t, { home = "share/motion use's" } = {}) {
   if (home) env.MOTION_USE_HOME = root;
   const launcher = path.join(dir, ".local/bin/motion-use");
   return {
-    root, stubs, versions: path.join(root, "versions"),
+    root, stubs, archive, env, versions: path.join(root, "versions"),
     install: () => spawnSync("sh", [INSTALL], { encoding: "utf8", env }),
     run: (...a) => spawnSync(launcher, a, { encoding: "utf8", env }),
   };
@@ -66,4 +66,49 @@ test("#143 a reinstall that fails half way leaves the installed version working"
   assert.notEqual(s.install().status, 0);
   assert.equal(s.run("--version").stdout, "9.9.9 --version\n");
   assert.deepEqual(fs.readdirSync(s.versions), ["9.9.9"], "no staging folders left behind");
+});
+
+function failingVerifier(s, archive) {
+  const hash = crypto.createHash("sha256").update(fs.readFileSync(archive)).digest("hex");
+  fs.writeFileSync(path.join(s.stubs, "sha256sum"), `#!/bin/sh
+if [ "$1" = "$FAIL_ARCHIVE" ]; then echo "${hash}  $1"; exit 1; fi
+exec shasum -a 256 "$1"
+`, { mode: 0o755 });
+  s.env.FAIL_ARCHIVE = archive;
+}
+
+test("a matching digest from a failed verifier cannot replace the installation", (t) => {
+  const s = sandbox(t);
+  assert.equal(s.install().status, 0);
+  failingVerifier(s, s.archive);
+  const result = s.install();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /verification failed/);
+  assert.equal(s.run("--version").stdout, "9.9.9 --version\n");
+});
+
+test("empty or duplicate checksums stop installation before extraction", (t) => {
+  const s = sandbox(t);
+  const file = s.archive + ".sha256";
+  const good = fs.readFileSync(file, "utf8");
+  for (const contents of ["", good + good]) {
+    fs.writeFileSync(file, contents);
+    assert.notEqual(s.install().status, 0);
+    assert.ok(!fs.existsSync(s.versions));
+  }
+});
+
+test("a failed verifier cannot install the optional renderer", (t) => {
+  const s = sandbox(t);
+  const native = s.archive + ".native";
+  const stub = path.join(s.stubs, "motion-render");
+  fs.writeFileSync(stub, "#!/bin/sh\necho fixture\n", { mode: 0o755 });
+  execFileSync("tar", ["-czf", native, "-C", s.stubs, "motion-render"]);
+  fs.writeFileSync(native + ".sha256", crypto.createHash("sha256").update(fs.readFileSync(native)).digest("hex") + "\n");
+  Object.assign(s.env, { MOTION_RENDER_ARCHIVE: native, MOTION_USE_NATIVE: "1" });
+  failingVerifier(s, native);
+  const result = s.install();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr + result.stdout, /native renderer: checksum verification failed/);
+  assert.ok(!fs.existsSync(path.join(s.root, "current/native/bin/motion-render")));
 });

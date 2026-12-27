@@ -1,0 +1,18 @@
+{
+  "server": "motion-use",
+  "bin": "motion-use",
+  "json_flag": "--json",
+  "tools": [
+    {
+      "name": "motion_list",
+      "argv": [
+        "list"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    }
+  ]
+}
