@@ -42,10 +42,20 @@ major=$(node -e 'process.stdout.write(process.versions.node.split(".")[0])')
 launcher="$BIN_DIR/motion-use"
 if [ -e "$launcher" ] && ! grep -q '^# motion-use launcher' "$launcher" 2>/dev/null; then die "$launcher exists and is not a motion-use launcher; move it away first"; fi
 
-sha256() {
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
-  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
-  else die "need sha256sum or shasum to verify the download"; fi
+verify_sha256() {
+  expected=$(awk '
+    NR != 1 || length($1) != 64 || $1 ~ /[^0-9a-fA-F]/ { exit 1 }
+    { print tolower($1) }
+    END { if (NR != 1) exit 1 }
+  ' "$2") || return 1
+  if command -v sha256sum >/dev/null 2>&1; then
+    result=$(sha256sum "$1") || return 1
+  elif command -v shasum >/dev/null 2>&1; then
+    result=$(shasum -a 256 "$1") || return 1
+  else
+    return 1
+  fi
+  [ "$expected" = "${result%% *}" ]
 }
 
 tmp=$(mktemp -d)
@@ -85,9 +95,7 @@ else
   archive="$tmp/archive.tar.gz"
 fi
 
-want=$(cut -d' ' -f1 < "$tmp/archive.sha256")
-got=$(sha256 "$archive")
-[ "$want" = "$got" ] || die "checksum mismatch (expected $want, got $got)"
+verify_sha256 "$archive" "$tmp/archive.sha256" || die "checksum verification failed; check the archive, digest and SHA-256 tool"
 say "checksum ok"
 
 mkdir -p "$tmp/x"
@@ -140,7 +148,7 @@ else
   fi
 fi
 if [ -n "$native_archive" ]; then
-  if [ "$(cut -d' ' -f1 < "$tmp/native.sha256")" = "$(sha256 "$native_archive")" ]; then
+  if verify_sha256 "$native_archive" "$tmp/native.sha256"; then
     mkdir -p "$tmp/n" "$stage/native/bin"
     tar -xzf "$native_archive" -C "$tmp/n"
     nbin=$(find "$tmp/n" -type f -name motion-render | head -1)
@@ -157,7 +165,7 @@ if [ -n "$native_archive" ]; then
       say "native renderer: the downloaded binary does not run here; films render in Chrome"
     fi
   else
-    say "native renderer: checksum mismatch, not installed; films render in Chrome"
+    say "native renderer: checksum verification failed, not installed; films render in Chrome"
   fi
 fi
 
